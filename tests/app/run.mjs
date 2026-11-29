@@ -118,12 +118,20 @@ try {
   // ------------------------------------------------------------------------------------------------
   section('updates that arrive while a shader is still opening');
   const KNOB = '/*{ "INPUTS": [ { "NAME": "k", "TYPE": "float", "DEFAULT": 1.0, "MIN": 0.0, "MAX": 4.0 } ] }*/\nvoid main(){ gl_FragColor = vec4(k, 0.0, 0.0, 1.0); }\n';
-  const pixel = () => ev(`const c = studio.state.viewer.canvas, d = document.createElement('canvas'); d.width = d.height = 1; const x = d.getContext('2d'); x.drawImage(c, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3)`);
+  // Hidden WebKit windows may not run animation frames. Draw the active program before sampling it.
+  const drawPixel = () => ev(`
+    const v = studio.state.viewer;
+    v.renderer.draw(0);
+    const c = v.canvas, d = document.createElement('canvas');
+    d.width = d.height = 1;
+    const x = d.getContext('2d'); x.drawImage(c, 0, 0, 1, 1);
+    return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  `);
   await call('viewer.open', { isf: V1, title: 'racetest' });
   r = await call('viewer.setSource', { isf: V2 }); // straight away: the first compile may not have run
   await sleep(1500);
   st = (await call('viewer.state')).result;
-  const px = await pixel();
+  const px = await drawPixel();
   check('setSource right after opening is what ends up playing', r.result?.ok === true && st.dirty === false && px[1] > 200 && px[0] < 50, `ok=${r.result?.ok} dirty=${st.dirty} pixel=${px}`);
   await call('viewer.open', { isf: KNOB, title: 'knobtest' });
   await call('viewer.setInputs', { values: { k: 3 } });
