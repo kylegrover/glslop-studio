@@ -438,7 +438,10 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
                 }
                 let url = req.url().to_string();
                 let mut body = String::new();
-                let _ = req.as_reader().take(64 * 1024 * 1024).read_to_string(&mut body);
+                // A body that can't be read (cut off, not UTF-8) must not run the tool with no arguments.
+                if let Err(e) = req.as_reader().take(64 * 1024 * 1024).read_to_string(&mut body) {
+                    return reply(req, 400, json!({ "error": format!("could not read the request body: {e}") }));
+                }
                 let args: Value = if body.trim().is_empty() { json!({}) } else {
                     match serde_json::from_str(&body) {
                         Ok(v) => v,

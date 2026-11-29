@@ -202,12 +202,15 @@ export async function exportVideo(
   // Length by explicit frame count if given, else derived from seconds. Clamped to maxFrames, then
   // additionally to maxGifFrames for GIF — gifenc holds every frame in memory, so GIF keeps a much
   // tighter bound than streamed video regardless of what the video caps allow.
-  const frameCap = format === 'gif' ? Math.min(caps.maxFrames, caps.maxGifFrames) : caps.maxFrames;
-  const totalFrames = clamp(Math.round(opts.frameCount != null ? opts.frameCount : seconds * fps), 1, frameCap);
-  const startFrame = clamp(Math.round(opts.startFrame ?? 0), 0, caps.maxStartFrame);
   const bitrate = bitrateFor(width, height, fps, opts.quality ?? 'medium', opts.bitrate);
   const webCodec = format === 'gif' ? null : await supportedWebCodec(format, width, height, bitrate);
   const recorderPlan = format === 'gif' || webCodec ? null : supportedRecorderPlan(format);
+  // The GIF bound goes by what will actually run: a video request on a webview with no video
+  // encoder (WebKitGTK) falls back to GIF and must not keep the video frame budget.
+  const asGif = format === 'gif' || (!webCodec && !recorderPlan);
+  const frameCap = asGif ? Math.min(caps.maxFrames, caps.maxGifFrames) : caps.maxFrames;
+  const totalFrames = clamp(Math.round(opts.frameCount != null ? opts.frameCount : seconds * fps), 1, frameCap);
+  const startFrame = clamp(Math.round(opts.startFrame ?? 0), 0, caps.maxStartFrame);
 
   // Fresh offscreen renderer (not the page's live one) so time-stepping + resize never fight the live
   // display loop; the caller passes current INPUT values via opts.inputs so the export matches the knobs.
@@ -215,23 +218,22 @@ export async function exportVideo(
   canvas.width = width;
   canvas.height = height;
   const renderer = new GlslopRenderer(canvas);
-  const compiled = await renderer.load(isf);
-  if (!compiled.compileOk) {
-    renderer.dispose();
-    throw new Error('shader does not compile: ' + (compiled.errors[0] ?? 'unknown error'));
-  }
-  if (opts.inputs) for (const [k, v] of Object.entries(opts.inputs)) renderer.setInputValue(k, v);
-  renderer.resize(width, height);
-  await renderer.imagesReady(); // load any poster textures before capturing (not the 1×1 fallback)
-
-  // Warm up to startFrame WITHOUT capturing: feedback is history-dependent, so a correct "start at
-  // frame N" means actually stepping frames 0..N-1 first (you can't seek the clock on a feedback loop).
-  // No-op for startFrame=0. Yields to paint (rAF) so a long warm-up doesn't freeze the tab.
-  await advanceTimeline(renderer, 0, startFrame, fps, { signal: opts.signal, yieldNow: nextTick });
-
+  // Everything from here runs inside the try: cancelling during the warm-up (or a failed load)
+  // used to skip dispose() and leave the export's GL context behind.
   try {
+    const compiled = await renderer.load(isf);
+    if (!compiled.compileOk) throw new Error('shader does not compile: ' + (compiled.errors[0] ?? 'unknown error'));
+    if (opts.inputs) for (const [k, v] of Object.entries(opts.inputs)) renderer.setInputValue(k, v);
+    renderer.resize(width, height);
+    await renderer.imagesReady(); // load any poster textures before capturing (not the 1×1 fallback)
+
+    // Warm up to startFrame WITHOUT capturing: feedback is history-dependent, so a correct "start at
+    // frame N" means actually stepping frames 0..N-1 first (you can't seek the clock on a feedback loop).
+    // No-op for startFrame=0. Yields to paint (rAF) so a long warm-up doesn't freeze the tab.
+    await advanceTimeline(renderer, 0, startFrame, fps, { signal: opts.signal, yieldNow: nextTick });
+
     const ctx = { fps, width, height, totalFrames, startFrame, signal: opts.signal, automate: opts.automate };
-    if (format === 'gif' || (!webCodec && !recorderPlan)) {
+    if (asGif) {
       opts.onPathSelected?.('gif');
       return await encodeGif(renderer, canvas, ctx, onProgress);
     }
