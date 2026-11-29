@@ -77,21 +77,41 @@ export class Events {
 
 /** A keyed registry that remembers who registered what and announces changes. */
 export class Registry<T extends { source?: string }> {
+  /** What is in effect per key: the newest registration. */
   readonly items = new Map<string, T>();
+  /** Every registration per key, oldest first, so taking an override away brings back what it covered. */
+  private layers = new Map<string, T[]>();
   constructor(private kind: string, private events: Events, private key: (t: T) => string) {}
   /** Add or REPLACE. Replacing is a feature, not an error: that is how mods override core behaviour. */
   add(item: T, source = currentSource()): () => void {
     const k = this.key(item);
     const prev = this.items.get(k);
     const tagged = { ...item, source } as T;
+    this.layers.set(k, [...(this.layers.get(k) ?? []), tagged]);
     this.items.set(k, tagged);
     this.events.emit(`${this.kind}:changed`, { key: k, item: tagged, replaced: prev ?? null });
-    return () => { if (this.items.get(k) === tagged) this.remove(k); };
+    return () => this.drop(k, (t) => t === tagged);
   }
+  /** Take registrations out of one key; whatever is left on top takes effect again. */
+  private drop(k: string, gone: (t: T) => boolean): void {
+    const all = this.layers.get(k);
+    if (!all?.some(gone)) return;
+    const left = all.filter((t) => !gone(t));
+    const top = left[left.length - 1];
+    if (top) this.layers.set(k, left); else this.layers.delete(k);
+    if (this.items.get(k) === top) return; // only a covered layer went
+    if (top) this.items.set(k, top); else this.items.delete(k);
+    this.events.emit(`${this.kind}:changed`, { key: k, item: top ?? null });
+  }
+  /** Remove the key outright, every layer of it. */
   remove(k: string): boolean {
-    const had = this.items.delete(k);
-    if (had) this.events.emit(`${this.kind}:changed`, { key: k, item: null });
+    const had = this.items.has(k);
+    this.drop(k, () => true);
     return had;
+  }
+  /** Remove everything one mod registered, under any key. */
+  removeSource(source: string): void {
+    for (const k of [...this.layers.keys()]) this.drop(k, (t) => t.source === source);
   }
   get(k: string): T | undefined { return this.items.get(k); }
   list(): T[] { return [...this.items.values()]; }
@@ -175,24 +195,17 @@ export class Studio {
   async addMod(id: string, mod: StudioMod, kind: ModInfo['kind'] = 'inline', path?: string): Promise<ModInfo> {
     this.mods.get(id)?.dispose?.();
     const info: ModInfo = { id, kind, path, enabled: true, description: mod.description };
-    const disposers: (() => void)[] = [];
+    // Disabling a mod removes exactly what it registered (registrations carry the mod's id).
+    const unregister = () => { for (const r of [this.tools, this.views, this.commands]) r.removeSource(id); };
     try {
-      // Track every registration so disabling the mod removes exactly what it added.
-      const un = this.events.on('*', ({ name, payload }) => {
-        if (/^(tools|views|commands):changed$/.test(name) && payload?.item?.source === id) {
-          const reg = name.startsWith('tools') ? this.tools : name.startsWith('views') ? this.views : this.commands;
-          disposers.push(() => { if (reg.get(payload.key)?.source === id) reg.remove(payload.key); });
-        }
-      });
-      let cleanup: unknown;
-      try {
-        cleanup = await withSourceAsync(id, () => mod.activate(this));
-      } finally { un(); }
+      const cleanup = await withSourceAsync(id, () => mod.activate(this));
       info.dispose = () => {
+        info.dispose = undefined;
         if (typeof cleanup === 'function') try { (cleanup as () => void)(); } catch (e) { console.error(e); }
-        disposers.reverse().forEach((d) => d());
+        unregister();
       };
     } catch (e) {
+      unregister(); // a mod that failed half-way must not leave tools behind
       info.enabled = false;
       info.error = String((e as Error)?.stack ?? e);
       console.error(`[mod ${id}]`, e);

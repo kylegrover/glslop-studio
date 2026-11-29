@@ -24,6 +24,7 @@
   const slug = (s?.title ?? 'shader').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 40) || 'shader';
   let compileMs = $state<number | null>(null);
   let liveInputs = $state<Record<string, any>>({});
+  let playing = $state(''); // the stage's compiled source, edits included: what an export renders
   let advice = $state<any>(null);
   const site = studio.state.corpus?.base ?? 'https://glslop.com';
 
@@ -46,7 +47,7 @@
   {/if}
   <div class="shaderpage">
     <ShaderStage {studio} isf={s.isf} shaderId={s.id} filename={`${slug}-${s.id}.fs`}
-      onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} />
+      onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} onApplied={(src: string) => (playing = src)} />
 
     <div class="info-shelf">
       <div class="shelf-top">
@@ -112,7 +113,7 @@
       </div>
     {/if}
 
-    <VideoExport {...exportAdapters(studio)} isf={s.isf} name={`${slug}-${s.id}`} {liveInputs} />
+    <VideoExport {...exportAdapters(studio)} isf={playing || s.isf} name={`${slug}-${s.id}`} {liveInputs} />
   </div>
 {/if}
 

@@ -71,6 +71,11 @@ const mod: StudioMod = {
     let mode: Promise<{ worker: boolean; type: string; ext: string }>;
     let mainRenderer: GlslopRenderer | null = null; // fallback when workers can't do WebGL2
     let mainBusy: Promise<unknown> = Promise.resolve();
+    const maxWorkers = () => Math.max(1, Math.floor(studio.settings.thumbWorkers ?? 2) || 1);
+    // Thumbnails being made right now. The rest wait in `queue`, where a visible card can still go
+    // first and a card that scrolled away can still be cancelled.
+    let active = 0;
+    const slots = () => (source() === 'server' ? 6 : maxWorkers());
 
     const keyOf = (s: CorpusShader) => `${s.id}-${fnv(s.isf).toString(36)}-${size()}`;
     const urlOf = (file: string) => studio.host.fileUrl('cache', `thumbs/${file}`);
@@ -94,7 +99,7 @@ const mod: StudioMod = {
     function worker() {
       const free = workers.find((x) => !x.busy);
       if (free) return free;
-      if (workers.length >= (studio.settings.thumbWorkers ?? 2)) return null;
+      if (workers.length >= maxWorkers()) return null;
       const w = { w: new Worker(new URL('../engine/thumb-worker.ts', import.meta.url), { type: 'module' }), busy: false };
       workers.push(w);
       return w;
@@ -150,7 +155,8 @@ const mod: StudioMod = {
         const enc = m;
         if (!m.worker) { resolve(await renderMain(s, enc, textures).catch((e) => ({ ok: false, error: String(e) }))); pump(); return; }
         const tryRun = () => {
-          const w = worker();
+          let w;
+          try { w = worker(); } catch (e) { resolve({ ok: false, error: `thumbnail worker did not start: ${(e as Error)?.message ?? e}` }); return; }
           if (!w) { setTimeout(tryRun, 16); return; }
           w.busy = true;
           const onMsg = (e: MessageEvent) => {
@@ -207,14 +213,18 @@ const mod: StudioMod = {
     function pump() {
       queue.sort((a, b) => b.priority - a.priority);
       while (queue.length) {
-        if (studio.state.thumbMode?.worker !== false && workers.length >= (studio.settings.thumbWorkers ?? 2) && workers.every((w) => w.busy) && source() !== 'server') return;
+        // The old check looked at busy workers, but a worker is only marked busy a few awaits after
+        // its job leaves the queue: prefetch emptied the whole queue at once, every job then polled
+        // for a free worker every 16 ms, and neither priority nor cancel did anything.
+        if (active >= slots()) return;
         const w = queue.shift()!;
         const s = studio.state.shader(w.id) as CorpusShader | undefined;
         if (!s) { w.resolve(null); continue; }
         const key = keyOf(s);
         let p = inflight.get(key);
         if (!p) {
-          p = produce(s).finally(() => inflight.delete(key));
+          active++;
+          p = produce(s).finally(() => { inflight.delete(key); active--; pump(); });
           inflight.set(key, p);
         }
         p.then(w.resolve, () => w.resolve(null));

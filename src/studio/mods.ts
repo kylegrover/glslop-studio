@@ -32,6 +32,9 @@ export async function loadUserMod(studio: Studio, m: { id: string; url: string; 
     if (!mod?.activate) throw new Error('mod must export `activate(studio)` or a default { activate }');
     return studio.addMod(m.id, mod, 'user', m.path);
   } catch (e) {
+    // The file no longer loads, so the version that was running goes too: otherwise it keeps
+    // running with nothing left to switch it off.
+    studio.mods.get(m.id)?.dispose?.();
     const info = { id: m.id, kind: 'user' as const, path: m.path, enabled: false, error: String((e as Error)?.stack ?? e) };
     studio.mods.set(m.id, info);
     studio.events.emit('mods:changed', info);

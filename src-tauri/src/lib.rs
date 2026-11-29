@@ -438,7 +438,10 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
                 }
                 let url = req.url().to_string();
                 let mut body = String::new();
-                let _ = req.as_reader().take(64 * 1024 * 1024).read_to_string(&mut body);
+                // A body that can't be read (cut off, not UTF-8) must not run the tool with no arguments.
+                if let Err(e) = req.as_reader().take(64 * 1024 * 1024).read_to_string(&mut body) {
+                    return reply(req, 400, json!({ "error": format!("could not read the request body: {e}") }));
+                }
                 let args: Value = if body.trim().is_empty() { json!({}) } else {
                     match serde_json::from_str(&body) {
                         Ok(v) => v,
@@ -579,8 +582,9 @@ pub fn run() {
             let ok = p.canonicalize().ok().zip(root.canonicalize().ok()).map(|(p, r)| p.starts_with(r)).unwrap_or(false);
             // Cache files are content-addressed (hash in the name), so they never change in place.
             let cache = if area == "cache" { "public, max-age=31536000, immutable" } else { "no-cache" };
-            match (ok, fs::read(&p)) {
-                (true, Ok(bytes)) => builder.header("content-type", mime_for(&p)).header("cache-control", cache).status(200).body(bytes).unwrap(),
+            // Only read what passed the check (a tuple match would read the file either way).
+            match ok.then(|| fs::read(&p)) {
+                Some(Ok(bytes)) => builder.header("content-type", mime_for(&p)).header("cache-control", cache).status(200).body(bytes).unwrap(),
                 _ => builder.status(404).body(format!("not found: {rel}").into_bytes()).unwrap(),
             }
         })

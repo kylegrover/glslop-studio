@@ -19,5 +19,6 @@ try {
   die(`glslop studio is not reachable at ${url} (${e.cause?.code ?? e.message}). Is it still running?`);
 }
 const j = await r.json();
-console.log(JSON.stringify(j.result ?? j, null, 1));
+// A tool may return null: print that, not the envelope around it.
+console.log(JSON.stringify(j && 'result' in j ? j.result : j, null, 1));
 if (!r.ok) process.exit(1);

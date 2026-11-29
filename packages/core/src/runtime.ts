@@ -443,12 +443,13 @@ export class GlslopRenderer {
         return { compileOk: false, errors: [`Conflicting FILTER for target ${pass.TARGET}`], inputs: parsed.isf.inputs };
       }
     }
-    this.inputs = parsed.isf.inputs;
-    this.passes = parsed.isf.passes;
-    this.bufferNames = bufferNamesOf(this.passes);
-    this.disposeBuffers(); // new ISF -> rebuild targets lazily on next draw
-    this.setupImageInputs(); // new ISF -> (re)load any poster textures
-    const fragSrc = buildFragment(parsed.isf.body, this.inputs, this.bufferNames);
+    // The new shader's layout stays local until its program has linked. A compile takes a while and
+    // the page keeps drawing: installing these first meant the OLD program ran with the NEW inputs,
+    // passes and emptied feedback buffers until the compile finished, and for good if it failed.
+    const inputs = parsed.isf.inputs;
+    const passes = parsed.isf.passes;
+    const bufferNames = bufferNamesOf(passes);
+    const fragSrc = buildFragment(parsed.isf.body, inputs, bufferNames);
 
     // Kick off BOTH stages and the link before asking anything about any of them: every query is a
     // potential stall point, so they all belong after awaitProgramReady, not interleaved here.
@@ -472,11 +473,11 @@ export class GlslopRenderer {
       gl.deleteShader(vs);
       gl.deleteShader(fs);
       gl.deleteProgram(program);
-      return { compileOk: false, errors, inputs: this.inputs };
+      return { compileOk: false, errors, inputs };
     };
     if (seq !== this.loadSeq) {
       fail([]); // a newer load() won; drop this program without touching renderer state
-      return { compileOk: false, errors: [], inputs: this.inputs, superseded: true };
+      return { compileOk: false, errors: [], inputs, superseded: true };
     }
     if (completion !== 'ready') {
       const timedOut = completion === 'timeout';
@@ -509,12 +510,17 @@ export class GlslopRenderer {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       const log = gl.getProgramInfoLog(program) || 'link failed';
       gl.deleteProgram(program);
-      return { compileOk: false, errors: ['link: ' + log], inputs: this.inputs };
+      return { compileOk: false, errors: ['link: ' + log], inputs };
     }
 
     if (this.program) gl.deleteProgram(this.program);
     this.program = program;
     this.locs.clear();
+    this.inputs = inputs;
+    this.passes = passes;
+    this.bufferNames = bufferNames;
+    this.disposeBuffers(); // new ISF -> rebuild targets lazily on next draw
+    this.setupImageInputs(); // new ISF -> (re)load any poster textures
 
     // init defaults (preserve any already-set values)
     for (const input of this.inputs) {

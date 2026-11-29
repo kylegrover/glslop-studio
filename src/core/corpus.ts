@@ -88,8 +88,10 @@ const mod: StudioMod = {
       if (!force && c.base === base() && c.syncedAt && Date.now() - Date.parse(c.syncedAt) < intervalMs) {
         return { skipped: true, reason: `synced ${Math.round((Date.now() - Date.parse(c.syncedAt)) / 60000)} min ago`, count: c.shaders.length };
       }
-      if (c.base !== base()) { c.shaders = []; c.base = base(); }
-      const known = new Map(c.shaders.map((s) => [s.id, s]));
+      // Another server starts from nothing, but what is in memory is only replaced once the sync has
+      // worked (clearing it first left an empty list behind a failed sync).
+      const target = base();
+      const known = new Map((c.base === target ? c.shaders : []).map((s) => [s.id, s]));
       let requests = 0;
 
       // 1. The authoritative, slim, listed set.
@@ -97,8 +99,11 @@ const mod: StudioMod = {
       for (let offset = 0; ; offset += PAGE) {
         progress(`listing shaders… ${listed.length}`);
         const j = await getJson(`/api/v1/shaders?limit=${PAGE}&offset=${offset}`); requests++;
-        listed.push(...(j.shaders ?? []));
-        if ((j.shaders ?? []).length < PAGE) break;
+        // Everything not in this list is removed below, thumbnails included, so an answer without
+        // a list (an error body, a changed API) must stop the sync, not read as "no shaders".
+        if (!Array.isArray(j?.shaders)) throw new Error(`${target} did not return a shader list`);
+        listed.push(...j.shaders);
+        if (j.shaders.length < PAGE) break;
       }
 
       // 2. Source for anything we have never seen. Source is immutable per id.
@@ -152,6 +157,7 @@ const mod: StudioMod = {
       for (const id of removed) known.delete(id);
       for (const s of known.values()) if (listedIds.has(s.id)) delete s.superseded_by;
 
+      c.base = target;
       c.shaders = [...known.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
       c.syncedAt = new Date().toISOString();
       studio.state.corpus = c;

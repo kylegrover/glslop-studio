@@ -116,6 +116,22 @@ try {
   check('the agent can replace its own broken update without force', r.result?.ok === true, r.error);
 
   // ------------------------------------------------------------------------------------------------
+  section('updates that arrive while a shader is still opening');
+  const KNOB = '/*{ "INPUTS": [ { "NAME": "k", "TYPE": "float", "DEFAULT": 1.0, "MIN": 0.0, "MAX": 4.0 } ] }*/\nvoid main(){ gl_FragColor = vec4(k, 0.0, 0.0, 1.0); }\n';
+  const pixel = () => ev(`const c = studio.state.viewer.canvas, d = document.createElement('canvas'); d.width = d.height = 1; const x = d.getContext('2d'); x.drawImage(c, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3)`);
+  await call('viewer.open', { isf: V1, title: 'racetest' });
+  r = await call('viewer.setSource', { isf: V2 }); // straight away: the first compile may not have run
+  await sleep(1500);
+  st = (await call('viewer.state')).result;
+  const px = await pixel();
+  check('setSource right after opening is what ends up playing', r.result?.ok === true && st.dirty === false && px[1] > 200 && px[0] < 50, `ok=${r.result?.ok} dirty=${st.dirty} pixel=${px}`);
+  await call('viewer.open', { isf: KNOB, title: 'knobtest' });
+  await call('viewer.setInputs', { values: { k: 3 } });
+  await sleep(1500);
+  st = (await call('viewer.state')).result;
+  check('setInputs right after opening is kept', st.values?.k === 3, JSON.stringify(st.values));
+
+  // ------------------------------------------------------------------------------------------------
   section('autosave');
   await call('viewer.open', { isf: V1, title: 'savetest' });
   await ev(`window.__stage = studio.state.viewer; return 1`);
@@ -128,6 +144,12 @@ try {
   check('reopening offers to restore them', /autosaved/.test((await banner()) ?? ''), await banner());
   await ev(`document.querySelector('.recover button').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
   check('"restore them" puts the edits back', (await source()).includes('// keep me'));
+  // Type one character and take it back: the text equals what was restored, but the file opened
+  // still has the old text, so the autosave has to stay.
+  await typeInEditor('x');
+  await sleep(900);
+  await ev(`const ta = document.querySelector('.pane-editor textarea'); ta.value = ta.value.slice(0, -1); ta.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 1200)); return 1`);
+  check('typing and undoing a character after a restore keeps the autosave', autosaves().some((f) => f.startsWith('savetest-')), autosaves().join(', '));
 
   // two files with the same name in different folders: separate autosaves
   const a = join(HOME, 'proj-a', 'main.fs'), b = join(HOME, 'proj-b', 'main.fs');
