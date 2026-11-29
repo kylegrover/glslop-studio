@@ -21,11 +21,13 @@
     onInputs?: (v: Record<string, any>) => void;
     /** Expose the source being edited (scratch editor saves it). */
     onSource?: (src: string) => void;
+    /** The source that is compiled and playing (what an export should render). */
+    onApplied?: (src: string) => void;
     /** Editing from the start (the editor view). Otherwise casual viewing: fps only, and the cost
      *  gauges (which compile the shader twice more in the background) wait until the first edit. */
     editor?: boolean;
   }
-  let { studio, isf, shaderId = null, filename = 'shader.fs', onCompiled, onInputs, onSource, editor = false }: Props = $props();
+  let { studio, isf, shaderId = null, filename = 'shader.fs', onCompiled, onInputs, onSource, onApplied, editor = false }: Props = $props();
 
   const HEADER_RE = /\/\*\s*(\{[\s\S]*?\})\s*\*\//;
   function bodyStartIndex(src: string): number {
@@ -137,8 +139,10 @@
   function pushAll() { if (renderer) for (const [k, v] of Object.entries(currentInputs())) renderer.setInputValue(k, v); }
   $effect(() => { onInputs?.(currentInputs()); });
   $effect(() => { onSource?.(source); });
+  $effect(() => { onApplied?.(applied); });
 
-  function resetAll() { seedValues(false); began = performance.now(); pausedAt = 0; renderer?.resetFeedback(); }
+  // While paused, pausedAt must stay a real time: play adds (now - pausedAt) to began.
+  function resetAll() { seedValues(false); began = performance.now(); pausedAt = paused ? began : 0; renderer?.resetFeedback(); }
   const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
   function randomizeAll() {
     for (const inp of inputs) {
@@ -151,16 +155,29 @@
     pushAll();
   }
 
+  // One compile at a time, in the order asked for. The first compile waits for the open animation,
+  // so an agent's setSource can arrive before it; run side by side, the older text won and the
+  // agent's update was dropped while it was told "ok".
+  let queue: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+    const p = queue.then(fn, fn);
+    queue = p.catch(() => {});
+    return p;
+  }
   async function compile(src: string): Promise<boolean> {
-    if (!renderer) return false;
-    if (renderer.isContextLost()) { compileErr = 'the GPU dropped this view (driver reset); it comes back by itself in a moment'; return false; }
+    const r = renderer;
+    if (!r) return false;
+    if (r.isContextLost()) { compileErr = 'the GPU dropped this view (driver reset); it comes back by itself in a moment'; return false; }
     compiling = true;
-    await new Promise((r) => setTimeout(r, 0)); // paint "compiling…" first: Vulkan compiles synchronously
+    let res;
     const t0 = performance.now();
-    const res = await renderer.load(src);
+    try {
+      await new Promise((r) => setTimeout(r, 0)); // paint "compiling…" first: Vulkan compiles synchronously
+      if (renderer !== r) return false; // closed, or rebuilt after a GPU reset, while waiting
+      res = await r.load(src);
+    } finally { compiling = false; }
     compileMs = Math.round(performance.now() - t0);
-    compiling = false;
-    if (res.superseded) return false;
+    if (res.superseded || renderer !== r) return false;
     onCompiled?.(compileMs, res.compileOk);
     studio.events.emit('viewer:compiled', { id: shaderId, ok: res.compileOk, compileMs, errors: res.errors, backend: studio.host.boot.angleBackend });
     if (!res.compileOk) { compileErr = res.errors.join('\n') || 'compile failed'; compileOk = false; beat('bad'); return false; }
@@ -184,14 +201,19 @@
       studio.events.emit('viewer:weight', { id: shaderId, desktop: d, browser: b });
     }, delay);
   }
-  async function apply(force = false) {
-    if (compiling) await compileIdle();
-    if (!dirty && !force) return;
-    const next = source;
-    if (await compile(next)) { applied = next; inputs = parseInputs(next); seedValues(true); }
-    else if (renderer) { await renderer.load(applied); pushAll(); }
+  // `next` is the text as it was when apply was asked for, so the caller gets the result for that text.
+  function apply(force = false, next = source) {
+    return inTurn(async () => {
+      if (next === applied && !force) return;
+      if (await compile(next)) { applied = next; inputs = parseInputs(next); seedValues(true); }
+      else if (renderer) {
+        // Back to what was playing. If that is the first thing to compile here, it counts as the
+        // first compile (and the inputs still need their defaults).
+        if ((await renderer.load(applied)).compileOk) drawable = true;
+        seedValues(true);
+      }
+    });
   }
-  const compileIdle = () => new Promise<void>((r) => { const t = () => (compiling ? setTimeout(t, 20) : r()); t(); });
   function revert() { source = applied; compileErr = null; compileOk = true; }
   function onEditorKeydown(e: KeyboardEvent) { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void apply(); } }
 
@@ -219,8 +241,12 @@
   onMount(() => {
     renderer = new GlslopRenderer(canvasEl);
     resize();
+    // Defaults now, so the sliders have values while it compiles and an agent's setInputs right after
+    // opening is kept (the first compile used to reset everything to defaults afterwards).
+    seedValues(false);
     // Let the open animation land first: on D3D11 a heavy compile can freeze the page for seconds.
-    afterTransition().then(() => compile(applied)).then((ok) => { if (ok) seedValues(false); });
+    // (Skipped if an update already compiled in the meantime: it must not reset the inputs it set.)
+    afterTransition().then(() => inTurn(async () => { if (!drawable && (await compile(applied))) seedValues(true); }));
     let fpsN = 0, fpsT = performance.now();
     const loop = () => {
       raf = requestAnimationFrame(loop);
@@ -243,7 +269,7 @@
     const onRestored = () => {
       try { renderer?.dispose(); } catch { /* already gone */ }
       renderer = new GlslopRenderer(canvasEl); resize();
-      compile(applied).then((ok) => { if (ok) pushAll(); });
+      inTurn(() => compile(applied)).then((ok) => { if (ok) pushAll(); });
     };
     canvasEl.addEventListener('webglcontextlost', onLost);
     canvasEl.addEventListener('webglcontextrestored', onRestored);
@@ -287,6 +313,7 @@
       // A closed stage must not keep answering agent calls. Only clear it if it is still ours: the
       // next stage may already have mounted.
       if (studio.state.viewer === handle) studio.state.viewer = null;
+      clearTimeout(weightTimer); weightSeq++; // no background measuring for a closed stage
       cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('visibilitychange', onVis);
       canvasEl.removeEventListener('webglcontextlost', onLost); canvasEl.removeEventListener('webglcontextrestored', onRestored);

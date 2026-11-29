@@ -65,7 +65,14 @@ pub async fn ask(app: &tauri::AppHandle, view: Value) -> Result<bool, String> {
         .on_navigation(|url| matches!(url.scheme(), "tauri" | "http" | "https") && url.host_str().is_some_and(|h| h == "tauri.localhost" || h == "localhost"))
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     if let Some(m) = &main {
-        b = b.parent(m).map_err(|e| e.to_string())?;
+        b = match b.parent(m) {
+            Ok(b) => b,
+            Err(e) => {
+                // Every early return has to free the slot, or publishing is refused until restart.
+                state.pending.lock().unwrap().remove(&label);
+                return Err(e.to_string());
+            }
+        };
     }
     #[cfg(windows)]
     {
@@ -139,12 +146,38 @@ pub fn publish_decide(webview: tauri::Webview, app: tauri::AppHandle, approve: b
     Ok(finish(&app, webview.label(), approve))
 }
 
+/// A poster the window can show: a PNG data URL of the size the app makes.
+fn showable_poster(p: &str) -> bool {
+    p.starts_with("data:image/png;base64,") && p.len() < 4_000_000
+}
+
+/// Refuse a request the window could not show in full. A poster it would display as "no poster"
+/// must not be uploaded anyway: what is sent has to be what was shown.
+pub fn check(payload: &Value) -> Result<(), String> {
+    match &payload["poster"] {
+        Value::Null => Ok(()),
+        Value::String(p) if showable_poster(p) => Ok(()),
+        _ => Err("payload.poster must be a PNG data URL under 4 MB (or left out)".into()),
+    }
+}
+
+/// Fields the window has its own place for. Everything else is listed under "also sent".
+const KNOWN: [&str; 8] = ["isf", "title", "tags", "parents", "supersedes", "made_with", "generator", "poster"];
+
 /// The view model for one request: every field that will be sent, plus context from Rust.
 pub fn view_model(payload: &Value, handle: &str, base: &str, note: Option<&str>, by_agent: bool) -> Value {
     let s = |k: &str| payload[k].as_str().map(str::to_string);
     let isf = payload["isf"].as_str().unwrap_or("");
-    // Posters are PNG data URLs made by the app; anything else is not shown.
-    let poster = s("poster").filter(|p| p.starts_with("data:image/png;base64,") && p.len() < 4_000_000);
+    let poster = s("poster").filter(|p| showable_poster(p));
+    // Anything else is listed with its value ("name: value"), shortened, so nothing rides along unseen.
+    let other: Vec<String> = payload.as_object().into_iter().flatten()
+        .filter(|(k, _)| !KNOWN.contains(&k.as_str()))
+        .map(|(k, v)| {
+            let text = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+            let short: String = text.chars().take(200).collect();
+            format!("{k}: {short}{}", if text.chars().count() > 200 { "…" } else { "" })
+        })
+        .collect();
     json!({
         "title": s("title"),
         "handle": handle,
@@ -161,9 +194,7 @@ pub fn view_model(payload: &Value, handle: &str, base: &str, note: Option<&str>,
         "source_lines": isf.lines().count(),
         "note": note,
         "by_agent": by_agent,
-        "other_fields": payload.as_object().map(|o| o.keys()
-            .filter(|k| !["isf", "title", "tags", "parents", "supersedes", "made_with", "generator", "poster", "compile_ok", "render_hash"].contains(&k.as_str()))
-            .cloned().collect::<Vec<_>>()),
+        "other_fields": other,
     })
 }
 
@@ -188,7 +219,17 @@ void main(){}
         assert_eq!(v["poster"], "data:image/png;base64,AAAA");
         let mut other: Vec<String> = v["other_fields"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
         other.sort();
-        assert_eq!(other, ["made_with_app", "sneaky"]);
+        assert_eq!(other, ["compile_ok: true", "made_with_app: x", "sneaky: 1"]);
+    }
+
+    #[test]
+    fn a_poster_the_window_cannot_show_is_refused_instead_of_sent_unseen() {
+        assert!(check(&json!({ "isf": "x" })).is_ok());
+        assert!(check(&json!({ "isf": "x", "poster": null })).is_ok());
+        assert!(check(&json!({ "isf": "x", "poster": "data:image/png;base64,AAAA" })).is_ok());
+        for poster in [json!("https://evil.example/x.png"), json!("data:text/html;base64,AAAA"), json!(7)] {
+            assert!(check(&json!({ "isf": "x", "poster": poster })).is_err(), "{poster}");
+        }
     }
 
     #[test]

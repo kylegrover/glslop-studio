@@ -2,7 +2,7 @@
 name = "glslop-studio"
 version = "0.0.0" # unused: the app version comes from package.json via tauri.conf.json
 edition = "2021"
-license = "AGPL-3.0-only"
+license = "CC0-1.0"
 
 [lib]
 name = "glslop_studio_lib"

@@ -56,7 +56,11 @@ const mod: StudioMod = {
         const res = await r.load(s.isf);
         compileMs = Math.round(performance.now() - t0);
         if (!res.compileOk) { r.dispose(); return { ok: false, error: res.errors.join('\n'), compileMs }; }
-        e = { id, r, elapsed: 0, feedback: r.hasFeedback(), w: 0, h: 0 };
+        // Hovering off and back on during a slow compile starts a second load of the same shader:
+        // keep the one that finished first, or its renderer is overwritten and never freed.
+        const first = lru.get(id);
+        if (first) r.dispose();
+        e = first ?? { id, r, elapsed: 0, feedback: r.hasFeedback(), w: 0, h: 0 };
         lru.set(id, e);
         while (lru.size > cap()) {
           const [oldId, old] = lru.entries().next().value!;

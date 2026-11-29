@@ -29,6 +29,8 @@ const KEYRING_SERVICE: &str = "glslop-studio";
 pub struct AuthState {
     access: Mutex<HashMap<String, (String, Instant)>>, // origin -> (token, expiry)
     handle: Mutex<HashMap<String, String>>,            // origin -> handle
+    /// Held while a refresh token is being used: it works once, so two at a time must not both spend it.
+    refreshing: Mutex<()>,
     /// Bumped by every sign-in; an older attempt that sees a newer number stops waiting.
     attempt: std::sync::Arc<AtomicU64>,
 }
@@ -118,12 +120,21 @@ fn forget(state: &AuthState, base: &str) {
     state.handle.lock().unwrap().remove(base);
 }
 
+fn cached_access(state: &AuthState, base: &str) -> Option<String> {
+    state.access.lock().unwrap().get(base).filter(|(_, exp)| Instant::now() < *exp).map(|(t, _)| t.clone())
+}
+
 /// A valid access token for `base`, refreshing (and rotating the stored refresh token) if needed.
 fn access_token(state: &AuthState, base: &str) -> Result<String, String> {
-    if let Some((t, exp)) = state.access.lock().unwrap().get(base).cloned() {
-        if Instant::now() < exp {
-            return Ok(t);
-        }
+    if let Some(t) = cached_access(state, base) {
+        return Ok(t);
+    }
+    // One refresh at a time. Two requests at expiry (the header's status check and a sync, say)
+    // would both send the same one-use refresh token; the loser got invalid_grant and deleted the
+    // sign-in the winner had just stored. The second one now waits and finds the new token.
+    let _one = state.refreshing.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = cached_access(state, base) {
+        return Ok(t);
     }
     let refresh = entry(base)?.get_password().map_err(|_| "not signed in".to_string())?;
     match post_form(&format!("{base}/oauth/token"), &[("grant_type", "refresh_token"), ("client_id", CLIENT_ID), ("refresh_token", &refresh)]) {
@@ -271,6 +282,8 @@ pub async fn auth_sign_in(app: tauri::AppHandle, state: tauri::State<'_, AuthSta
         &format!("{base}/oauth/token"),
         &[("grant_type", "authorization_code"), ("client_id", CLIENT_ID), ("code", &code), ("redirect_uri", &redirect), ("code_verifier", &verifier)],
     )?;
+    // A new sign-in may be a different account: drop the remembered handle so it is asked for again.
+    forget(&state, &base);
     store_tokens(&state, &base, &tok)?;
     status_for(&state, &base)
 }
@@ -367,6 +380,7 @@ pub async fn glslop_publish(
         return Err("payload.isf is required".into());
     }
     let _ = title;
+    crate::publish::check(&payload)?;
     let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| clip(n, 600));
     let view = crate::publish::view_model(&payload, &handle, &base, note.as_deref(), by_agent.unwrap_or(false));
     if !crate::publish::ask(&app, view).await? {

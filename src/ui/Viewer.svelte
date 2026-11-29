@@ -30,11 +30,18 @@ void main(){
   let autosaved = false;
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   let autosaveFailed = false;
-  function restoreAutosave() { if (recovered === null) return; initial = recovered; recovered = null; key++; }
+  // A save that is waiting out its 500 ms; run early when another document is opened.
+  let pendingSave: (() => void) | undefined;
+  // What was opened (the file, the fork's original). `initial` is what the editor starts with, which
+  // after "restore them" is the recovered text: autosave must keep comparing against what was opened,
+  // or typing and undoing one character deletes the recovered copy while the file still has the old text.
+  let opened: string | null = null;
+  function restoreAutosave() { if (recovered === null) return; initial = recovered; recovered = null; autosaved = true; key++; }
   function discardAutosave() { recovered = null; studio.host.remove(autosavePath(doc, title)).catch(() => {}); }
   let initial = $state<string | null>(null);
   let title = $state<string>(params.title ?? 'scratch');
   let current = '';
+  let playing = $state(''); // compiled and showing: what a video export renders
   let advice = $state<any>(null);
   let compileMs = $state<number | null>(null);
   let liveInputs = $state<Record<string, any>>({});
@@ -72,8 +79,8 @@ void main(){
     else { src = await studio.host.readText(scratchPath).catch(() => SCRATCH); name = 'scratch'; d = { title: 'scratch' }; }
     const saved = name === 'scratch' ? null : await studio.host.readText(autosavePath(d, name)).catch(() => null);
     if (mine !== loadSeq) return; // a newer open overtook this one
-    clearTimeout(autosaveTimer);
-    initial = src; title = name; doc = d;
+    clearTimeout(autosaveTimer); pendingSave?.(); pendingSave = undefined; // the last half second of typing
+    initial = opened = playing = src; title = name; doc = d;
     forkOf = p.forkOf ?? p.id ?? null;
     pubTitle = title.replace(/ \(fork\)$/, '');
     autosaved = false;
@@ -89,8 +96,8 @@ void main(){
     }, 600);
     // Saving doesn't wait for the advisor (a slow advise must not delay or skip it).
     clearTimeout(autosaveTimer);
-    const d = doc, t = title, opened = initial;
-    autosaveTimer = setTimeout(() => {
+    const d = doc, t = title, was = opened;
+    const save = () => {
       const fail = (e: unknown) => {
         if (autosaveFailed) return;
         autosaveFailed = true;
@@ -99,10 +106,12 @@ void main(){
       const ok = () => { autosaveFailed = false; };
       if (t === 'scratch') { studio.host.writeText(scratchPath, src).then(ok, fail); return; }
       // Don't overwrite an autosave the human hasn't decided about yet.
-      if (recovered !== null || opened === null) return;
-      if (src !== opened) { autosaved = true; studio.host.writeText(autosavePath(d, t), src).then(ok, fail); }
+      if (recovered !== null || was === null) return;
+      if (src !== was) { autosaved = true; studio.host.writeText(autosavePath(d, t), src).then(ok, fail); }
       else if (autosaved) { autosaved = false; studio.host.remove(autosavePath(d, t)).catch(() => {}); }
-    }, 500);
+    };
+    pendingSave = save;
+    autosaveTimer = setTimeout(() => { pendingSave = undefined; save(); }, 500);
   }
 
   async function openFile() {
@@ -135,7 +144,7 @@ void main(){
   {#if initial !== null}
     {#key key}
       <ShaderStage {studio} isf={initial} filename={shaderFileName(title)} editor
-        onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} {onSource} />
+        onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} {onSource} onApplied={(src: string) => (playing = src)} />
     {/key}
   {/if}
 
@@ -170,7 +179,7 @@ void main(){
     </div>
   {/if}
 
-  {#if initial !== null}{#key key}<VideoExport {...exportAdapters(studio)} isf={current || initial} name={title.replace(/[^\w.-]+/g, '_')} {liveInputs} />{/key}{/if}
+  {#if initial !== null}{#key key}<VideoExport {...exportAdapters(studio)} isf={playing || initial} name={title.replace(/[^\w.-]+/g, '_')} {liveInputs} />{/key}{/if}
 </div>
 
 <style>

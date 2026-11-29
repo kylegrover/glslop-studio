@@ -579,8 +579,9 @@ pub fn run() {
             let ok = p.canonicalize().ok().zip(root.canonicalize().ok()).map(|(p, r)| p.starts_with(r)).unwrap_or(false);
             // Cache files are content-addressed (hash in the name), so they never change in place.
             let cache = if area == "cache" { "public, max-age=31536000, immutable" } else { "no-cache" };
-            match (ok, fs::read(&p)) {
-                (true, Ok(bytes)) => builder.header("content-type", mime_for(&p)).header("cache-control", cache).status(200).body(bytes).unwrap(),
+            // Only read what passed the check (a tuple match would read the file either way).
+            match ok.then(|| fs::read(&p)) {
+                Some(Ok(bytes)) => builder.header("content-type", mime_for(&p)).header("cache-control", cache).status(200).body(bytes).unwrap(),
                 _ => builder.status(404).body(format!("not found: {rel}").into_bytes()).unwrap(),
             }
         })
