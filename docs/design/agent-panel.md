@@ -1,16 +1,17 @@
 # Agent panel
 
-Status (2026-12-22): built with Claude Code on the `agent-panel` branch, not released. Tested with real
-Claude Code on Windows, and with a stand-in for it on Linux. Codex is next. **Decided** marks Kyle's decisions.
+Status (2026-12-22): the Claude Code panel is on main (0.2.0-beta.1). Codex is on the `codex-panel` branch.
+**Decided** marks Kyle's decisions.
 
 An optional panel beside the shader. The user asks for a change; the agent edits the open shader, reads
-the errors, looks at the picture and asks when it's a matter of taste. It runs the Claude Code the user
-has installed, with their own account. The studio doesn't ship or download an agent.
+the errors, looks at the picture and asks when it's a matter of taste. It runs the Claude Code
+or Codex the user has installed, with their own account. The studio doesn't ship or download an agent.
 
 ## How it works
 
 ```
 AgentPanel.svelte ── agent.svelte.ts ── agent.rs ── claude -p (stream-json)
+                          │                       └─── codex app-server (JSON-RPC)
                           │                            │
                        viewer  ◄──  mcp.ts  ◄── POST /mcp?chat=<id>
 ```
@@ -20,11 +21,12 @@ AgentPanel.svelte ── agent.svelte.ts ── agent.rs ── claude -p (strea
 | `src/ui/AgentPanel.svelte` | Setup screen, messages, cards, composer |
 | `src/core/agent.svelte.ts` | Conversations: which one shows, sending, stopping, saving, what each tool call shows |
 | `src/studio/claude.ts` | Reads Claude Code's output; the instructions the agent gets (`SYSTEM`) |
+| `src/studio/codex.ts` | Speaks Codex's protocol and turns its notifications into the same events |
 | `src/studio/mcp.ts` | The tools an agent may use, for the panel and for outside agents |
-| `src-tauri/src/agent.rs` | Finds, starts and stops Claude Code; opens the sign-in terminal |
+| `src-tauri/src/agent.rs` | Finds, starts and stops Claude Code and Codex; opens Claude Code's sign-in terminal |
 | `src/ui/Shell.svelte` | Where the panel sits: dock, size, open or closed (`settings.agentPanel`) |
 
-Conversations are saved in `~/.glslop-studio/agent/chats/`. Claude Code keeps its own copy of each session,
+Conversations are saved in `~/.glslop-studio/agent/chats/`. The engine keeps its own copy of each session,
 which is what makes it remember; if that is gone, the panel starts a new session and says so.
 
 ## Behaviour worth knowing
@@ -36,6 +38,7 @@ which is what makes it remember; if that is gone, the panel starts a new session
 - **glslop.com shader pages don't keep edits,** so the agent's first change opens an autosaved fork.
   Back on the page, the panel offers the last version from the conversation.
 - **Switching shaders mid-turn:** the agent is refused and told it can't see or change its shader now.
+- **Changing engine mid-conversation** starts a new session in the other one, and the panel says so.
 - **Questions don't block.** The agent asks, its turn ends, and the answer is the next message.
 - **Processes:** one per conversation in use, closed on switching away, after 10 idle minutes, on page
   reload and on quit.
@@ -53,8 +56,20 @@ of shader tools and arguments:
 - The panel also turns off Claude Code's own tools, and the user's hooks, memory, output style and MCP
   servers. It does load their user settings, because an API key or cloud provider can be set up there.
 
+Codex has no switch that removes all its tools, so it's limited in layers (`agent.rs`):
+
+- Its own `CODEX_HOME` in `~/.glslop-studio/agent/codex`. It has its own sign-in and doesn't read or change
+  the user's Codex setup.
+- Shell, image files, web search, plugins, hooks and the rest are turned off by feature flags.
+- What's left, its patch tool, is stopped by the read-only sandbox with approvals off. The studio refuses
+  anything Codex asks permission for.
+
+A stand-in model that tried to write files, run a command and read an image file got nowhere on Codex
+0.177.1. Flags can change between versions, so repeat that test when Codex changes.
+
 Outside agents connected through Settings get the same tool list, but keep their own file and shell tools.
-The studio never sees a Claude login: signing in happens in Claude Code, in a terminal.
+The studio never sees a Claude login: signing in happens in Claude Code, in a terminal. ChatGPT sign-in
+happens in the browser; Codex runs it and keeps the login (OS keychain if there is one, else a file).
 
 ## Known gaps
 
@@ -69,17 +84,16 @@ The studio never sees a Claude login: signing in happens in Claude Code, in a te
    method stays available, users pay Anthropic directly, and "Claude Code" isn't in the feature's name.
    Kyle agreed to the terms on 2026-12-22. Signed in with a plan, `claude -p` draws from the plan's limits;
    Anthropic paused a change to that in June 2026 and may bring it back, so don't advertise plan usage.
-2. **Mac.** The panel hasn't been run there, including finding Claude Code and the sign-in terminal.
+2. **Mac.** The panel hasn't been run there, including finding either engine and the sign-in terminal.
 3. **A real sign-in.** Both buttons (Claude plan, API billing) were checked with a stand-in for Claude Code
-   on Windows, and the first one on Linux.
+   on Windows, and the first one on Linux. ChatGPT sign-in was started and cancelled, never completed.
+4. **Codex with a real model in the panel.** The panel was tested on Windows with the real Codex program and a
+   stand-in model. A real model used a stand-in studio tool and saw its picture, outside the panel.
 
 ## Next
 
-1. **Codex** through `codex app-server`, with ChatGPT sign-in inside the app. Its protocol returns a
-   sign-in URL or device code, and starting and cancelling that worked. Open question: its shell was off in
-   the test only through an experimental setting (`environments: []`). Find a stable way first.
-2. **After people have used it:** variants side by side, a global conversation for keeping track of work,
-   a pop-out window, API keys (**decided:** a file at first, the OS keychain later).
+**After people have used it:** variants side by side, a global conversation for keeping track of work,
+a pop-out window, API keys (**decided:** a file at first, the OS keychain later).
 
 ## Not chosen
 

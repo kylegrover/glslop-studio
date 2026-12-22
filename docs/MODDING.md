@@ -16,7 +16,7 @@ the same API you get, so anything core does, you can replace, wrap or switch off
   bridge.json                agent bridge URL + token (rewritten every launch)
   mcp-token                  token for the limited /mcp endpoint (kept between launches)
   feedback.json              reports your agents wrote about the studio, and whether they were sent
-  agent/                     agent panel: saved conversations and Claude Code's start files
+  agent/                     agent panel: saved conversations, Claude Code's start files, Codex's own home
 ```
 
 Names starting with `.` or `_` are ignored. Mods load after core, in alphabetical order. Files are served to the webview at

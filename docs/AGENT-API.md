@@ -1,6 +1,6 @@
 # Driving glslop studio from your agent
 
-The studio has an agent panel (Ctrl+J) that runs your own Claude Code. This page is about driving the
+The studio has an agent panel (Ctrl+J) that runs your own Claude Code or Codex. This page is about driving the
 studio from outside instead, with whatever agent you already use. There are two levels of access:
 
 - **Working on shaders:** the built-in MCP endpoint (section 1). Start here.

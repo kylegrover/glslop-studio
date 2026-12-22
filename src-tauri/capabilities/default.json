@@ -31,6 +31,7 @@
     "allow-bridge-reply",
     "allow-agent-status",
     "allow-agent-start",
+    "allow-agent-start-codex",
     "allow-agent-send",
     "allow-agent-stop",
     "allow-agent-sign-in",

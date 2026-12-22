@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     // the agent panel (runs the user's Claude Code)
     "agent_status",
     "agent_start",
+    "agent_start_codex",
     "agent_send",
     "agent_stop",
     "agent_sign_in",

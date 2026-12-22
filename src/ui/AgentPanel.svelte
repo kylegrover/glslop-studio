@@ -2,7 +2,7 @@
   // The agent panel: setup, then the conversation about the open shader. Logic: core/agent.svelte.ts.
   import { onMount, tick } from 'svelte';
   import type { Studio } from '../studio/api';
-  import type { Agent } from '../core/agent.svelte';
+  import type { Agent, Engine } from '../core/agent.svelte';
   import { changedLines, errorLine, inline } from '../studio/claude';
 
   let { studio }: { studio: Studio } = $props();
@@ -10,24 +10,39 @@
   const agent: Agent = studio.state.agent;
   const chat = $derived(agent.chat);
   // svelte-ignore state_referenced_locally
-  let accepted = $state(!!studio.settings.agentPanel?.accepted);
+  let accepted = $state<Record<Engine, boolean>>({ claude: !!studio.settings.agentPanel?.accepted, codex: !!studio.settings.agentPanel?.acceptedCodex });
   // svelte-ignore state_referenced_locally
-  let model = $state<string>(studio.settings.agentPanel?.model ?? '');
+  let models = $state<Record<Engine, string>>({ claude: studio.settings.agentPanel?.model ?? '', codex: studio.settings.agentPanel?.codexModel ?? '' });
+  const codex = $derived(agent.engine === 'codex');
+  const name = $derived(codex ? 'Codex' : 'Claude Code');
   let signingIn = $state(false), signInError = $state<string | null>(null);
   let confirmClear = $state(false);
   let logEl = $state<HTMLElement>();
   let atEnd = true;
-  const ready = $derived(accepted && agent.status?.loggedIn);
+  const ready = $derived(accepted[agent.engine] && agent.status?.loggedIn);
   // Which account pays, in the words of `claude auth status`.
   const billing = $derived(agent.status?.plan ? `${agent.status.plan} plan` : agent.status?.method === 'api_key' ? 'API key, billed by usage' : '');
 
   async function accept() {
-    studio.settings.agentPanel = { ...studio.settings.agentPanel, accepted: true };
-    accepted = true;
+    studio.settings.agentPanel = { ...studio.settings.agentPanel, [codex ? 'acceptedCodex' : 'accepted']: true };
+    accepted[agent.engine] = true;
     await studio.saveSettings();
   }
+  /** From the header's list ("codex:gpt-…") or the setup screen's buttons. */
+  function choose(engine: Engine, model = models[engine]) {
+    if (engine !== agent.engine) { signingIn = false; signInError = null; }
+    models[engine] = model;
+    void agent.setModel(engine, model);
+  }
+  let attempt = 0;
   async function signIn(api = false) {
     signInError = null; signingIn = true;
+    if (codex) {
+      const mine = ++attempt;
+      const error = await agent.signInCodex();
+      if (mine === attempt && codex) { signingIn = false; signInError = error; }
+      return;
+    }
     try { await studio.host.invoke!('agent_sign_in', { api }); }
     catch { signInError = `Couldn't open a terminal. Open one yourself and run: claude auth login${api ? ' --console' : ''}`; }
   }
@@ -36,10 +51,10 @@
     void agent.check();
     // While the user is signing in (or installing) elsewhere, notice when they're done.
     let checking = false;
-    const again = async () => { if (checking || agent.status?.loggedIn) return; checking = true; if ((await agent.check()).loggedIn) signingIn = false; checking = false; };
-    const t = setInterval(() => { if (signingIn) void again(); }, 2500);
+    const again = async () => { if (checking || (codex && signingIn) || agent.status?.loggedIn) return; checking = true; if ((await agent.check()).loggedIn) signingIn = false; checking = false; };
+    const t = setInterval(() => { if (signingIn && !codex) void again(); }, 2500);
     window.addEventListener('focus', again);
-    return () => { clearInterval(t); window.removeEventListener('focus', again); };
+    return () => { clearInterval(t); window.removeEventListener('focus', again); agent.cancelSignIn(); };
   });
 
   // Stay at the newest message unless the user has scrolled up.
@@ -62,8 +77,11 @@
     {#if ready && chat}<span class="title" title={chat.title}>{chat.title}</span>{/if}
     <span class="grow"></span>
     {#if ready}
-      <select title="model" bind:value={model} onchange={() => agent.setModel(model)} disabled={chat?.busy}>
-        <option value="">default model</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option>
+      <select title="agent and model" value={`${agent.engine}:${models[agent.engine]}`} disabled={chat?.busy}
+        onchange={(e) => { const [, engine, model] = e.currentTarget.value.match(/^(\w+):(.*)$/)!; choose(engine as Engine, model); }}>
+        <optgroup label="Claude Code"><option value="claude:">Claude default</option><option value="claude:opus">Opus</option><option value="claude:sonnet">Sonnet</option><option value="claude:haiku">Haiku</option></optgroup>
+        <optgroup label="Codex"><option value="codex:">Codex default</option>{#each agent.codexModels as m (m.id)}<option value="codex:{m.id}">{m.name}</option>{/each}
+          {#if models.codex && !agent.codexModels.some((m) => m.id === models.codex)}<option value="codex:{models.codex}">{models.codex}</option>{/if}</optgroup>
       </select>
       {#if chat?.items.length}<button onclick={clear} disabled={chat.busy} title="start over; clears these messages">{confirmClear ? 'clear this chat?' : 'new'}</button>{/if}
     {/if}
@@ -75,23 +93,28 @@
     <div class="setup">
       <h3>Work on shaders with an agent</h3>
       <p>Ask for a change and watch it happen: the agent edits the open shader, reads the errors and looks at the picture. You can undo everything it does.</p>
+      <div class="row pick">{#each [['claude', 'Claude Code'], ['codex', 'Codex']] as [id, label] (id)}<button class:on={agent.engine === id} aria-pressed={agent.engine === id} onclick={() => choose(id as Engine)}>{label}</button>{/each}</div>
       <ul>
-        <li>It runs the <b>Claude Code</b> on your computer, with your own account and its limits or billing.</li>
-        <li>Your messages, the open shader and pictures of it go to Anthropic. Nothing goes to glslop.com, unless you approve a report the agent wrote about the studio.</li>
+        <li>It runs the copy of <b>{name}</b> on your computer, with your own {codex ? 'ChatGPT account and its limits' : 'account and its limits or billing'}.</li>
+        <li>Your messages, the open shader and pictures of it go to {codex ? 'OpenAI' : 'Anthropic'}. Nothing goes to glslop.com, unless you approve a report the agent wrote about the studio.</li>
         <li>It only gets the studio's shader tools. It can't use your files or terminal, or publish.</li>
       </ul>
       {#if studio.host.kind !== 'tauri'}<p class="box">The agent needs the desktop app.</p>
-      {:else if !agent.status}<p class="muted">looking for Claude Code…</p>
+      {:else if !agent.status}<p class="muted">looking for {name}…</p>
       {:else if !agent.status.found}
-        <div class="box"><p>Claude Code isn't installed.</p>
-          <div class="row"><button class="go" onclick={() => studio.host.open('https://code.claude.com/docs/en/setup')}>how to install it</button><button onclick={() => agent.check()}>check again</button></div></div>
+        <div class="box"><p>{name} isn't installed.</p>
+          <div class="row"><button class="go" onclick={() => studio.host.open(codex ? 'https://developers.openai.com/codex/cli' : 'https://code.claude.com/docs/en/setup')}>how to install it</button><button onclick={() => agent.check()}>check again</button></div></div>
+      {:else if codex && !agent.status.loggedIn}
+        <div class="box"><p>{signingIn ? 'Finish signing in with the browser page that just opened. This page continues by itself.' : 'Codex is installed. Sign in with ChatGPT to use it here; the Codex you use elsewhere keeps its own sign-in.'}</p>
+          <div class="row"><button class="go" onclick={() => signIn()}>{signingIn ? 'open it again' : 'sign in with ChatGPT'}</button></div>
+          {#if signInError ?? agent.status.error}<p class="bad">{signInError ?? agent.status.error}</p>{/if}</div>
       {:else if !agent.status.loggedIn}
         <div class="box"><p>{signingIn ? 'Finish signing in with the terminal and browser that just opened. This page continues by itself.' : 'Claude Code is installed, but signed out. Signing in opens a terminal.'}</p>
           <div class="row"><button class="go" onclick={() => signIn()}>{signingIn ? 'open it again' : 'sign in to Claude Code'}</button><button onclick={() => signIn(true)} title="sign in with an Anthropic Console account, billed by usage">use API billing</button></div>
           <p class="small">An API key or cloud provider you've set up in Claude Code works too.</p>
           {#if signInError}<p class="bad">{signInError}</p>{/if}</div>
       {:else}
-        <div class="box"><p>Claude Code is ready{billing ? ` (${billing})` : ''}.</p>
+        <div class="box"><p>{name} is ready{billing ? ` (${billing})` : ''}.</p>
           <div class="row"><button class="go" onclick={accept}>start</button></div></div>
       {/if}
     </div>
@@ -160,6 +183,7 @@
   .stop { background: var(--warn); border-color: var(--warn); color: #fff; }
   .setup, .log { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
   .setup h3 { margin: 0 0 8px; } .setup p { margin: 0 0 8px; line-height: 1.45; } .setup ul { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
+  .pick { margin-bottom: 8px; } .pick .on { background: #000; color: var(--slime); }
   .box { border: 2px solid var(--line); background: #fff; padding: 8px; }
   .log { display: flex; flex-direction: column; gap: 9px; }
   .log > :global(*) { flex-shrink: 0; }

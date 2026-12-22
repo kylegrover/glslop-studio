@@ -1,4 +1,7 @@
-//! Runs the user's own, unmodified Claude Code for the agent panel (src/core/agent.svelte.ts).
+//! Runs the user's own, unmodified Claude Code or Codex for the agent panel (src/core/agent.svelte.ts).
+//!
+//! Codex gets a home folder of its own (CODEX_HOME), so it has its own sign-in and never reads or changes
+//! the user's Codex setup. The rest of this comment is about Claude Code.
 //!
 //! The webview says what to send; this file decides how Claude Code is started. It always gets the
 //! same limits: none of its own tools, none of the user's hooks, memory or MCP servers, and only the
@@ -41,15 +44,15 @@ fn home() -> PathBuf {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default()
 }
 
-/// Claude Code on PATH, or where its installers put it (an app started from the Dock has a short PATH).
-/// GLSLOP_STUDIO_CLAUDE overrides it, for tests.
-fn find_claude() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("GLSLOP_STUDIO_CLAUDE") {
+/// `name` (claude or codex) on PATH, or where its installers put it (an app started from the Dock has a
+/// short PATH). GLSLOP_STUDIO_CLAUDE and GLSLOP_STUDIO_CODEX override it, for tests.
+fn find(name: &str) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(format!("GLSLOP_STUDIO_{}", name.to_uppercase())) {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
     }
-    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+    let names = if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd")] } else { vec![name.to_string()] };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    dirs.extend([home().join(".local/bin"), home().join(".claude/local")]);
+    dirs.extend([home().join(".local/bin"), home().join(".claude/local"), home().join(".codex/packages/standalone/current/bin")]);
     if cfg!(windows) {
         dirs.extend(std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("npm")));
     } else {
@@ -58,8 +61,8 @@ fn find_claude() -> Option<PathBuf> {
     dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
-fn claude() -> Result<Command, String> {
-    let exe = find_claude().ok_or("Claude Code isn't installed")?;
+fn program(name: &str) -> Result<Command, String> {
+    let exe = find(name).ok_or_else(|| format!("{name} isn't installed"))?;
     #[allow(unused_mut)]
     let mut cmd = Command::new(&exe);
     // An npm install is a script that needs `node`, which sits next to it.
@@ -91,8 +94,12 @@ fn agent_dir() -> PathBuf {
 
 /// { found, loggedIn, plan, method }. Only what the panel shows: `claude auth status` also prints the email.
 #[tauri::command(async)]
-pub fn agent_status() -> Value {
-    let Ok(mut cmd) = claude() else { return json!({ "found": false, "loggedIn": false }) };
+/// Codex answers about its account over its own protocol, so for it this is only whether it's installed.
+pub fn agent_status(engine: String) -> Value {
+    if engine == "codex" {
+        return json!({ "found": find("codex").is_some(), "loggedIn": false });
+    }
+    let Ok(mut cmd) = program("claude") else { return json!({ "found": false, "loggedIn": false }) };
     let out = quiet(cmd.args(["auth", "status"]).stdin(Stdio::null())).output();
     let v: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or(Value::Null);
     json!({ "found": true, "loggedIn": v["loggedIn"] == true, "plan": v["subscriptionType"], "method": v["authMethod"] })
@@ -139,7 +146,7 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
     let settings = agent_dir().join("settings.json");
     fs::write(&settings, json!({ "disableAllHooks": true, "outputStyle": "default" }).to_string()).map_err(|e| e.to_string())?;
 
-    let mut cmd = claude()?;
+    let mut cmd = program("claude")?;
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
         .args(["--tools", "", "--strict-mcp-config", "--disable-slash-commands"])
         .args(["--setting-sources", "user", "--permission-mode", "default"])
@@ -152,12 +159,57 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
     if let Some(m) = model {
         cmd.args(["--model", m]);
     }
-    let mut child = quiet(cmd.current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))
+    run_process(app, start.run, cmd, &cwd, "Claude Code")
+}
+
+/// Everything of Codex's own that a shader conversation doesn't need. The sandbox and approval settings
+/// below are what stops the rest (its patch tool): read-only, and nothing to approve.
+const CODEX_OFF: [&str; 15] = [
+    "shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "image_generation", "browser_use", "computer_use",
+    "in_app_browser", "goals", "sleep_tool", "tool_suggest", "skill_mcp_dependency_install", "multi_agent_v2",
+];
+
+fn codex_config() -> String {
+    let off: String = CODEX_OFF.iter().map(|f| format!("{f} = false\n")).collect();
+    format!(
+        "# Written by glslop studio every time it starts Codex.\n\
+         cli_auth_credentials_store = \"auto\"\nsandbox_mode = \"read-only\"\napproval_policy = \"never\"\n\
+         web_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\n{off}"
+    )
+}
+
+/// Start `codex app-server`. The webview speaks its protocol (src/studio/codex.ts) through agent_send and
+/// agent:event. Returns the options a thread has to be started with; without `chat` it's only for the
+/// account and the model list.
+#[tauri::command(async)]
+pub fn agent_start_codex(app: tauri::AppHandle, run: String, chat: Option<String>) -> Result<Value, String> {
+    if !plain(&run, 64) || chat.as_deref().is_some_and(|c| !plain(c, 64)) {
+        return Err("bad agent id".into());
+    }
+    let bridge = app.state::<Arc<Mutex<crate::BootInfo>>>().lock().unwrap().bridge_url.clone().ok_or("the agent bridge isn't running")?;
+    let token = fs::read_to_string(crate::config_dir().join("mcp-token")).map_err(|e| format!("mcp-token: {e}"))?;
+    let (cwd, codex_home) = (agent_dir().join("cwd"), agent_dir().join("codex"));
+    fs::create_dir_all(&cwd).and_then(|_| fs::create_dir_all(&codex_home)).map_err(|e| e.to_string())?;
+    fs::write(codex_home.join("config.toml"), codex_config()).map_err(|e| e.to_string())?;
+    let mut cmd = program("codex")?;
+    cmd.arg("app-server").env("CODEX_HOME", &codex_home).env("GLSLOP_STUDIO_MCP_TOKEN", token.trim());
+    run_process(app, run, cmd, &cwd, "Codex")?;
+    Ok(json!({
+        "cwd": cwd, "sandbox": "read-only", "approvalPolicy": "never",
+        "config": chat.map(|c| json!({ "mcp_servers.studio": {
+            "url": format!("{bridge}/mcp?chat={c}"), "bearer_token_env_var": "GLSLOP_STUDIO_MCP_TOKEN", "default_tools_approval_mode": "approve",
+        } })),
+    }))
+}
+
+/// Start `cmd` and pass its output on, a line at a time, as agent:event; agent:exit when it's gone.
+fn run_process(app: tauri::AppHandle, run: String, mut cmd: Command, cwd: &std::path::Path, name: &str) -> Result<(), String> {
+    let mut child = quiet(cmd.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))
         .spawn()
-        .map_err(|e| format!("couldn't start Claude Code: {e}"))?;
+        .map_err(|e| format!("couldn't start {name}: {e}"))?;
     let (stdin, stdout, mut stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let child = Arc::new(Mutex::new(child));
-    app.state::<Agents>().0.lock().unwrap().insert(start.run.clone(), Run { stdin, child: child.clone() });
+    app.state::<Agents>().0.lock().unwrap().insert(run.clone(), Run { stdin, child: child.clone() });
 
     let errors = std::thread::spawn(move || {
         let mut s = Vec::new();
@@ -166,7 +218,6 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
         s.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect::<String>()
     });
     std::thread::spawn(move || {
-        let run = start.run;
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Ok(event) = serde_json::from_str::<Value>(&line) {
                 let _ = app.emit_to("main", "agent:event", json!({ "run": run, "event": event }));
@@ -211,12 +262,12 @@ pub fn agent_sign_in(api: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        claude()?.args(["auth", "login", how]).creation_flags(0x10).spawn().map(|_| ()).map_err(|e| e.to_string()) // CREATE_NEW_CONSOLE
+        program("claude")?.args(["auth", "login", how]).creation_flags(0x10).spawn().map(|_| ()).map_err(|e| e.to_string()) // CREATE_NEW_CONSOLE
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let exe = find_claude().ok_or("Claude Code isn't installed")?;
+        let exe = find("claude").ok_or("Claude Code isn't installed")?;
         let script = agent_dir().join("sign-in.command");
         fs::create_dir_all(agent_dir()).map_err(|e| e.to_string())?;
         let quoted = exe.display().to_string().replace('\'', "'\\''");
