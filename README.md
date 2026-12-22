@@ -27,7 +27,7 @@ npm run app:build    # installers
 npm run check                    # typecheck + unit tests (tests/*.test.ts)
 cd src-tauri && cargo test       # Rust unit tests
 npx tauri build --no-bundle      # then, against that build:
-npm run test:app                 # ~40 checks on a hidden, isolated copy (editing, autosave, updates, permissions)
+npm run test:app                 # ~70 checks on a hidden, isolated copy (editing, autosave, updates, permissions)
 npm run test:publish             # sign-in + the real publish window, against a local glslop dev server
 ```
 
@@ -44,17 +44,18 @@ macOS (Metal) and Linux (GL) ignore the ANGLE switch.
 - **shader pages**: live render, ISF controls, source, lineage, image and video export.
 - **new**: glslop's highlighted editor with hot reload, the translated (driver-side) source, and the
   compile **advisor**, which warns when a shader will be slow for glslop.com visitors.
+- **agent** (Ctrl+J): ask for changes to the open shader in a side panel. It runs the Claude Code on your computer, with your own account and only the studio's shader tools. Each shader keeps its own conversation, and every change can be undone.
+- **your own agent**: Settings → connect your agent copies instructions you can paste into Claude Code or Codex. Agents can also write a short report when the studio gets in their way; you see the text and decide whether it's sent.
 - **account**: sign in with glslop and publish. Publishing always asks you first, in a window that shows exactly what will be sent.
 - **bench** (Settings → shader weight, or Ctrl+4): compile the corpus on the current backend and compare it with the D3D11 reference.
 - **settings**: backend, paths, mods (enable/disable/reload and errors), and the tool list.
 
 ## Agents
 
-```sh
-claude mcp add glslop-studio -- node /path/to/glslop-studio/bin/glslop-studio-mcp.mjs
-```
+Open **Settings → connect your agent** and copy the setup for Claude Code, Codex or another MCP agent. It
+can search shaders, edit the open one, see the picture and read compile errors.
 
-Or use HTTP with the token from `~/.glslop-studio/bridge.json`, or `node bin/studio.mjs <tool> '<json>'`.
+For scripts, or an agent that changes the studio itself, use HTTP with the token from `~/.glslop-studio/bridge.json`, or `node bin/studio.mjs <tool> '<json>'`.
 That token is full control of the app, so keep it private. Neither it nor a mod can read your glslop
 login or publish without your click. → [docs/AGENT-API.md](docs/AGENT-API.md)
 

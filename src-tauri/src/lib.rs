@@ -10,6 +10,7 @@
 //! 4. Runs the agent bridge: a localhost HTTP server whose calls are forwarded into the webview's tool
 //!    registry (`bridge:call` event -> `bridge_reply` command). See docs/AGENT-API.md.
 
+mod agent;
 mod auth;
 mod publish;
 
@@ -408,6 +409,14 @@ fn write_private(path: &Path, contents: &str) {
     }
 }
 
+/// Which token a path takes. /mcp has its own, limited to the tools in src/studio/mcp.ts: agents save
+/// it in their config, so it must never open /tools (which can run code). It's read from the file on
+/// every request, so resetting it in Settings works at once; a missing or cut-off file opens nothing.
+fn authorized(path: &str, header: Option<&str>, bridge_token: &str, mcp_token: &str) -> bool {
+    let want = if path == "/mcp" { mcp_token.trim() } else { bridge_token };
+    want.len() >= 32 && header.and_then(|h| h.strip_prefix("Bearer ")) == Some(want)
+}
+
 fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeReady>, port: u16) -> Option<String> {
     let server = (port..port + 20).find_map(|p| tiny_http::Server::http(("127.0.0.1", p)).ok().map(|s| (s, p)));
     let (server, port) = server?;
@@ -417,6 +426,10 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
     let _ = fs::create_dir_all(config_dir());
     // The token is full control of the studio: keep the file private to this user where the OS lets us.
     write_private(&bridge_file, &serde_json::to_string_pretty(&json!({ "url": url, "token": token, "pid": std::process::id() })).unwrap());
+    let mcp_file = config_dir().join("mcp-token");
+    if fs::read_to_string(&mcp_file).map_or(true, |t| t.trim().len() < 32) {
+        write_private(&mcp_file, &uuid::Uuid::new_v4().simple().to_string());
+    }
     let url_out = url.clone();
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
@@ -424,19 +437,31 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
             let pending = pending.clone();
             let ready = ready.clone();
             let token = token.clone();
+            let mcp_file = mcp_file.clone();
             std::thread::spawn(move || {
                 let reply = |req: tiny_http::Request, code: u16, body: Value| {
                     let h = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
                     let _ = req.respond(tiny_http::Response::from_string(body.to_string()).with_status_code(code).with_header(h));
                 };
-                let authed = req.headers().iter().any(|h| {
-                    h.field.equiv("authorization") && h.value.as_str() == format!("Bearer {token}")
-                });
+                let url = req.url().to_string();
+                let path = url.split('?').next().unwrap_or("");
+                let is_mcp = path == "/mcp";
+                let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().to_string());
+                let mcp_token = if is_mcp { fs::read_to_string(&mcp_file).unwrap_or_default() } else { String::new() };
+                let authed = authorized(path, header("authorization").as_deref(), &token, &mcp_token);
+                let from_page = header("origin").is_some();
                 // Same-machine only, but other local pages could still try to reach us; require the token.
                 if !authed {
-                    return reply(req, 401, json!({ "error": "missing or wrong bearer token; read it from bridge.json" }));
+                    let from = if is_mcp { "copy it again from the studio's Settings" } else { "read it from bridge.json" };
+                    return reply(req, 401, json!({ "error": format!("missing or wrong bearer token; {from}") }));
                 }
-                let url = req.url().to_string();
+                if is_mcp && from_page {
+                    return reply(req, 403, json!({ "error": "web pages can't use this endpoint" }));
+                }
+                // No server-to-client stream and no sessions: requests only.
+                if is_mcp && *req.method() != tiny_http::Method::Post {
+                    return reply(req, 405, json!({ "error": "use POST" }));
+                }
                 let mut body = String::new();
                 // A body that can't be read (cut off, not UTF-8) must not run the tool with no arguments.
                 if let Err(e) = req.as_reader().take(64 * 1024 * 1024).read_to_string(&mut body) {
@@ -449,13 +474,15 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
                     }
                 };
                 // GET /tools -> list, POST /tools/<name> -> call. Everything is answered by the webview.
-                let path = url.split('?').next().unwrap_or("");
-                let (tool, args) = if path == "/tools" || path == "/" {
+                let (tool, args) = if is_mcp {
+                    let chat = url.split_once("?chat=").map(|(_, c)| c.to_string());
+                    ("__mcp".to_string(), json!({ "msg": args, "chat": chat }))
+                } else if path == "/tools" || path == "/" {
                     ("__list".to_string(), json!({}))
                 } else if let Some(name) = path.strip_prefix("/tools/") {
                     (name.to_string(), args)
                 } else {
-                    return reply(req, 404, json!({ "error": "use GET /tools or POST /tools/<name>" }));
+                    return reply(req, 404, json!({ "error": "use GET /tools, POST /tools/<name> or POST /mcp" }));
                 };
                 if !ready.wait(Duration::from_secs(60)) {
                     return reply(req, 503, json!({ "error": "the studio window has not finished loading; try again" }));
@@ -465,6 +492,11 @@ fn start_bridge(app: tauri::AppHandle, pending: Arc<Pending>, ready: Arc<BridgeR
                 pending.0.lock().unwrap().insert(id.clone(), tx);
                 let _ = app.emit_to("main", "bridge:call", json!({ "id": id, "tool": tool, "args": args }));
                 match rx.recv_timeout(Duration::from_secs(600)) {
+                    // The webview's answer is already a JSON-RPC message, or null for a notification.
+                    Ok(v) if is_mcp && v.get("error").is_none() => match v.get("result") {
+                        Some(r) if !r.is_null() => reply(req, 200, r.clone()),
+                        _ => { let _ = req.respond(tiny_http::Response::empty(202)); }
+                    },
                     Ok(v) => {
                         let code = if v.get("error").is_some() { 400 } else { 200 };
                         reply(req, code, v)
@@ -563,6 +595,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(agent::Agents::default())
         .manage(auth::AuthState::default())
         .manage(publish::PublishState::default())
         .register_uri_scheme_protocol("studio", |_ctx, req| {
@@ -602,6 +635,7 @@ pub fn run() {
             // mark it unready.
             if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
                 ready_on_load.set(false);
+                webview.state::<agent::Agents>().stop_all(); // the page that was listening is gone
             }
         })
         .setup(move |app| {
@@ -651,8 +685,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            agent::agent_status, agent::agent_start, agent::agent_send, agent::agent_stop, agent::agent_sign_in,
             boot_info, relaunch, quit, bridge_ready, bridge_reply, confirm_native, probe_start, probe_stop, publish::publish_view, publish::publish_decide,
-            auth::auth_sign_in, auth::auth_status, auth::auth_sign_out, auth::glslop_api, auth::glslop_publish, fs_read_text, fs_write_text, fs_write_base64, fs_write_bytes, fs_list, fs_mkdir, fs_remove, fs_exists
+            auth::auth_sign_in, auth::auth_status, auth::auth_sign_out, auth::glslop_api, auth::glslop_publish, auth::feedback_send, fs_read_text, fs_write_text, fs_write_base64, fs_write_bytes, fs_list, fs_mkdir, fs_remove, fs_exists
         ])
         .build(tauri::generate_context!())
         .expect("error while building glslop studio");
@@ -674,6 +709,7 @@ pub fn run() {
         // Don't leave a bridge.json pointing at a dead port. Only remove our own: a second instance
         // may have taken over the file.
         if let RunEvent::Exit = event {
+            _app.state::<agent::Agents>().stop_all();
             // Whatever starts next (a relaunch, the updater's installer and the app it opens) may
             // take the foreground.
             allow_foreground();
@@ -711,6 +747,19 @@ fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_token_only_opens_its_own_door() {
+        let (full, mcp) = ("f".repeat(32), "m".repeat(32));
+        let bearer = |t: &str| format!("Bearer {t}");
+        assert!(authorized("/tools", Some(&bearer(&full)), &full, &mcp));
+        assert!(authorized("/mcp", Some(&bearer(&mcp)), &full, &format!("{mcp}\n")));
+        assert!(!authorized("/tools/mods.eval", Some(&bearer(&mcp)), &full, &mcp));
+        assert!(!authorized("/mcp/", Some(&bearer(&mcp)), &full, &mcp));
+        assert!(!authorized("/mcp", Some(&bearer(&full)), &full, &mcp));
+        assert!(!authorized("/mcp", None, &full, &mcp));
+        assert!(!authorized("/mcp", Some("Bearer "), &full, ""));
+    }
 
     #[test]
     fn percent_decode_handles_utf8_and_bad_escapes() {

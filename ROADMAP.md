@@ -2,16 +2,33 @@
 
 Where glslop studio is and what comes next. Update it when a release ships or a decision changes.
 
-## Now: 0.1.1 (stable, 2026-11-21)
+## Now: 0.1.3 (stable, 2026-11-29)
 
-Tested as installed copies updated through three betas on Windows 11, macOS 26 (M2) and Pop!_OS 22.04
-(GNOME X11). In 0.1.1: safer editing next to agents, autosave per document, Ctrl+Q, second launch
-focuses the window (GNOME too), tool arguments checked against their schemas, stable/beta update
-channels, and a daily usage count (version + OS, no id, Settings switch). Release notes: GitHub.
+Editor fixes keep recovered drafts saved and preserve inputs set just after opening a shader. The
+renderer keeps the previous program and layout until a new program links, and export uses the
+source that's playing. Mod overrides restore the previous registration when disabled. There are
+also fixes to thumbnail loading, corpus sync, sign-in and publish confirmation.
+[Release notes and downloads](https://github.com/kylegrover/glslop-studio/releases/tag/v0.1.3).
+
+Windows passed 50 app checks on the stable build. Mac (Apple Silicon, macOS 26.5.1) and Linux
+(Ubuntu 26.04.1 LTS, Wayland) passed the beta smoke tests and visible playback. A signed Mac update
+from 0.1.2 installed and booted in a disposable copy with a manual restart; automatic relaunch
+and updater installs on Windows and Linux weren't exercised for this release.
 
 Usage numbers: glslop.com/admin/audience → "glslop studio · 30d" (download clicks via glslop.com,
 installs opened per day by version/OS). GitHub's per-file download counts are the full total.
 Copies on 0.1.0 send no daily count until they update.
+
+## In progress: agent panel
+
+On the `agent-panel` branch, not released:
+
+- **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code.
+- **Connect your agent:** instructions to paste into any agent, or an MCP setup, with limited tools.
+- **Agent feedback:** agents can report problems with the studio; the human approves each report.
+
+Before a stable release: a run on a Mac. Then Codex in the panel, and maybe an extension for
+regular chat in the Claude app. Details: [docs/design/agent-panel.md](docs/design/agent-panel.md).
 
 ## Next: watch three people use it, then decide 0.2
 
@@ -27,7 +44,8 @@ Likely candidates, in the order we expect them:
    from the site, and unpublished changes. Not full version history.
 3. **Site → studio.** "Open from glslop.com URL": paste a shader link, get a local fork with its
    parent recorded. Deep links later.
-4. **Show what the agent changed** in the current edit, so the human can keep parts and take over.
+4. **Show what the agent changed** in the current edit, so the human can keep parts and take over. The
+   agent panel shows a diff and can go back a version; keeping parts isn't possible yet.
 
 ## 0.1.2 (released 2026-11-22; Mac tested on beta.2; Linux not yet tested on the new Ubuntu install)
 
@@ -48,7 +66,7 @@ Likely candidates, in the order we expect them:
 
 - Linux AppImage: after an update the old launcher process stays until quit, and the file keeps its
   old version in its name. Cosmetic; comes from Tauri's AppImage updater.
-- Svelte `state_referenced_locally` warnings (50). Harmless; clean up when touching those files.
+- Svelte `state_referenced_locally` warnings (51). Harmless; clean up when touching those files.
 
 ## Later, each needing its own decision
 
@@ -59,7 +77,6 @@ Likely candidates, in the order we expect them:
 
 ## Parked, with what would un-park it
 
-- Embedded agent: external MCP repeatedly blocks real sessions.
 - Mod marketplace: people already exchanging mods. First write two mods using only the documented
   API (a poster contact sheet, a custom input controller) and note every private thing they needed.
 - Linux runtime swap: a supported Linux workflow that is measurably unusable.

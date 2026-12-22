@@ -7,6 +7,7 @@
 // entry, so it never sees or touches the real app's files or glslop sign-in. GLSLOP_STUDIO_HIDDEN=1
 // keeps the window off screen. The only network call is the update check (no account involved).
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,7 +18,7 @@ if (!existsSync(exe)) { console.error(`no app binary at ${exe}; build it first (
 
 const HOME = mkdtempSync(join(tmpdir(), 'glslop-studio-test-'));
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ autoSync: false, autoUpdate: false, dailyCount: false, browserProbe: win }));
-const app = spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1' }, stdio: 'ignore' });
+const app = spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1', GLSLOP_STUDIO_CLAUDE: join(HOME, 'no-claude-here') }, stdio: 'ignore' });
 const stop = () => {
   if (win) spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
   else app.kill('SIGKILL');
@@ -219,6 +220,92 @@ try {
   }
   const visible = await ev(`try { return await studio.host.invoke('plugin:window|is_visible', { label: 'main' }) } catch (e) { return 'err: ' + e }`);
   check('the test window is hidden', visible === false, visible);
+
+  // ------------------------------------------------------------------------------------------------
+  section('limited MCP endpoint');
+  const mcpToken = () => readFileSync(join(HOME, 'mcp-token'), 'utf8').trim();
+  const mcpPost = (body, { token = mcpToken(), path = '/mcp', method = 'POST', headers = {} } = {}) => fetch(bridge().url + path, {
+    method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers },
+    body: method === 'POST' ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60_000),
+  });
+  const mcpTool = async (name, args = {}) => (await (await mcpPost({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).json()).result;
+  const PNG = 'iVBORw0KGgo';
+  check('its token does not open the full bridge', (await mcpPost({ code: 'return 1' }, { path: '/tools/mods.eval' })).status === 401);
+  check('the full token does not open it', (await mcpPost({}, { token: bridge().token })).status === 401);
+  check('web pages are refused', (await mcpPost({}, { headers: { origin: 'http://localhost:3000' } })).status === 403);
+  check('GET is refused (no stream)', (await mcpPost(null, { method: 'GET' })).status === 405);
+  check('a notification gets an empty 202', (await mcpPost({ jsonrpc: '2.0', method: 'notifications/initialized' })).status === 202);
+  const offered = (await (await mcpPost({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()).result?.tools ?? [];
+  check('it lists shader tools only', offered.length > 10 && !offered.some((t) => /mods|publish|account/.test(t.name)), offered.map((t) => t.name).join(' '));
+  r = await mcpTool('viewer__open', { path: join(HOME, 'settings.json') });
+  check('it cannot open a file', r?.isError === true, r?.content?.[0]?.text);
+  r = await mcpTool('viewer__open', { isf: V1, title: 'mcp test' });
+  check('it can open new source', !r?.isError, r?.content?.[0]?.text);
+  r = await mcpTool('viewer__setSource', { isf: BROKEN });
+  check('a broken shader comes back with its error', /nope/.test(r?.content?.[0]?.text ?? ''), r?.content?.[0]?.text);
+  r = await mcpTool('viewer__setSource', { isf: V2 });
+  check('and the fix is accepted', /"ok": true/.test(r?.content?.[0]?.text ?? ''), r?.content?.[0]?.text);
+  await ev('studio.state.viewer.renderer.draw(0); return 1');
+  r = await mcpTool('viewer__snapshot');
+  check('a snapshot is an image', r?.content?.[0]?.type === 'image' && r.content[0].data.startsWith(PNG));
+  r = await mcpTool('render', { width: 64, height: 64 });
+  check('render returns an image of the open shader', r?.content?.[0]?.type === 'image' && r.content[0].data.startsWith(PNG) && !JSON.stringify(r).includes('renders'), r?.content?.[1]?.text);
+  await typeInEditor('// human typing');
+  r = await mcpTool('viewer__setSource', { isf: V3 });
+  check('it cannot replace what the human is typing', r?.isError === true && !/force/.test(r.content[0].text) && /human typing/.test(await source()), r?.content?.[0]?.text);
+  r = await mcpTool('viewer__open', { isf: V3 });
+  check('or open something else over it', r?.isError === true && /human typing/.test(await source()), r?.content?.[0]?.text);
+  const oldToken = mcpToken();
+  await call('ui.openView', { id: 'settings' });
+  await until(() => ev(`return [...document.querySelectorAll('.settings button')].some(b => b.textContent.trim() === 'disconnect all')`));
+  await ev(`[...document.querySelectorAll('.settings button')].find(b => b.textContent.trim() === 'disconnect all').click(); return 1`);
+  await until(() => mcpToken() !== oldToken && mcpToken().length === 32);
+  check('"disconnect all" stops the old token at once', (await mcpPost({}, { token: oldToken })).status === 401);
+  check('and the new one works', (await mcpPost({ jsonrpc: '2.0', id: 1, method: 'ping' })).status === 200);
+
+  // ------------------------------------------------------------------------------------------------
+  section('agent panel (no Claude Code here, so nothing is sent)');
+  const panelText = () => ev(`return document.querySelector('div.agent')?.textContent ?? null`);
+  await ev(`document.querySelector('nav.main button.agent').click(); return 1`);
+  check('the agent button opens it, and it says Claude Code is missing', await until(async () => /isn't installed/.test((await panelText()) ?? '')), await panelText());
+  r = await mcpPost({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { path: '/mcp?chat=nope' });
+  check('an unknown conversation gets no tools', !!(await r.json()).error);
+  await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true })); return 1`);
+  check('Ctrl+J closes it', await until(async () => (await panelText()) === null));
+
+  // ------------------------------------------------------------------------------------------------
+  section('agent feedback (to a stand-in for glslop.com)');
+  const inbox = [];
+  let refuse = true;
+  const site = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d)).on('end', () => {
+      if (refuse) { res.writeHead(429, { 'content-type': 'application/json' }).end('{"error":"too many messages"}'); return; }
+      inbox.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    });
+  });
+  await new Promise((done) => site.listen(0, '127.0.0.1', done));
+  await ev(`studio.settings.glslopBase = 'http://127.0.0.1:${site.address().port}'; return 1`);
+  const card = () => ev(`return document.querySelector('.feedback')?.textContent ?? null`);
+  const answer = (label) => ev(`[...document.querySelectorAll('.feedback button')].find(b => b.textContent.trim() === '${label}').click(); return 1`);
+  r = await mcpTool('feedback__send', { trying: 'open a file', problem: 'no tool takes C:\\Users\\someone\\a.fs' });
+  check('a report waits for the human', /"waiting"/.test(r?.content?.[0]?.text ?? '') && await until(async () => /no tool takes ~/.test((await card()) ?? '')) && inbox.length === 0, r?.content?.[0]?.text);
+  await answer('send');
+  check('a failed send says why and keeps it', await until(async () => /too many messages/.test((await card()) ?? '')));
+  refuse = false;
+  await until(() => ev(`return !document.querySelector('.feedback button').disabled`));
+  await answer('send');
+  check('"send" sends exactly that text and closes the card', await until(async () => (await card()) === null) && inbox.length === 1 && inbox[0].url === '/api/contact' && /Problem: no tool takes ~/.test(inbox[0].body.message), JSON.stringify(inbox[0]?.body));
+  check('without a login or cookie', !!inbox[0] && !inbox[0].headers.authorization && !inbox[0].headers.cookie);
+  await call('feedback.send', { trying: 'a', problem: 'b' });
+  await until(async () => (await card()) !== null);
+  await answer('never');
+  await until(async () => (await card()) === null);
+  r = await call('feedback.send', { trying: 'a', problem: 'c' });
+  check('"never" turns it off', r.result?.status === 'off' && inbox.length === 1, JSON.stringify(r));
+  site.close();
+  await ev('delete studio.settings.glslopBase; return 1');
 
   // ------------------------------------------------------------------------------------------------
   section('errors (last: it adds one on purpose)');

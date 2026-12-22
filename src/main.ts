@@ -24,9 +24,11 @@ import thumbs from './core/thumbs';
 import live from './core/live';
 import account from './core/account';
 import weight from './core/weight';
+import agent from './core/agent.svelte';
+import feedback from './core/feedback';
 
 /** Core mods, in activation order. Exported on window.studio.coreMods for inspection/reload. */
-const CORE: Record<string, StudioMod> = { corpus, gl, thumbs, live, bench, advisor, weight, account, views };
+const CORE: Record<string, StudioMod> = { corpus, gl, thumbs, live, bench, advisor, weight, account, views, feedback, agent };
 
 async function boot() {
   const bootT0 = performance.now();

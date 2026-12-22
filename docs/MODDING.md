@@ -14,6 +14,9 @@ the same API you get, so anything core does, you can replace, wrap or switch off
   workspace/                 renders, snapshots, saved shaders, bench CSVs
   cache/corpus.json          the downloaded corpus + local compile measurements
   bridge.json                agent bridge URL + token (rewritten every launch)
+  mcp-token                  token for the limited /mcp endpoint (kept between launches)
+  feedback.json              reports your agents wrote about the studio, and whether they were sent
+  agent/                     agent panel: saved conversations and Claude Code's start files
 ```
 
 Names starting with `.` or `_` are ignored. Mods load after core, in alphabetical order. Files are served to the webview at
@@ -85,7 +88,7 @@ It is also `window.studio`, so devtools (right-click → Inspect in a dev build)
 - **Replace a view:** `studio.views.add({ id: 'browse', title: 'browse', mount(el) { ... } })`.
 - **Hide a view:** `studio.views.wrap('glsl', v => ({ ...v, hidden: true }))`.
 - **Remove a core feature:** add `"core:bench"` to `settings.json` → `disabledMods`. Core mod ids are
-  `core:corpus`, `core:gl`, `core:thumbs`, `core:live`, `core:bench`, `core:advisor`, `core:views`.
+  `core:corpus`, `core:gl`, `core:thumbs`, `core:live`, `core:bench`, `core:advisor`, `core:views`, `core:agent`, `core:feedback`.
 - **Point at another glslop:** `"glslopBase": "http://127.0.0.1:4399"` in settings.json, then `corpus.fetch`.
 - **Intercept every tool call:** `studio.events.on('tool:before', ...)`, or wrap specific tools.
 - **Add a Svelte view:** mods are plain ES modules loaded at runtime and are not compiled by the app's
