@@ -49,7 +49,7 @@ const thumb = (v: any) => (v?.canvas ? shrink(v.canvas, v.canvas.width, v.canvas
 const drawn = () => new Promise<void>((r) => { setTimeout(r, 150); requestAnimationFrame(() => requestAnimationFrame(() => r())); });
 
 export class Agent {
-  status = $state<{ found: boolean; loggedIn: boolean; plan?: string } | null>(null);
+  status = $state<{ found: boolean; loggedIn: boolean; plan?: string; method?: string } | null>(null);
   chat = $state.raw<Chat | null>(null);
   /** The open shader is a glslop.com page and this conversation has a newer version of it. */
   canContinue = $state(false);

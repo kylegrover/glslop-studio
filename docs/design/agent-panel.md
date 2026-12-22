@@ -50,8 +50,8 @@ of shader tools and arguments:
 - A separate token that doesn't open the rest of the bridge.
 - Feedback about the studio (`src/core/feedback.ts`) waits for the human's click unless they chose to
   always send.
-- The panel also turns off Claude Code's own tools and ignores the user's Claude settings, hooks and MCP
-  servers (`--tools ""`, `--setting-sources ""`, `--strict-mcp-config`).
+- The panel also turns off Claude Code's own tools, and the user's hooks, memory, output style and MCP
+  servers. It does load their user settings, because an API key or cloud provider can be set up there.
 
 Outside agents connected through Settings get the same tool list, but keep their own file and shell tools.
 The studio never sees a Claude login: signing in happens in Claude Code, in a terminal.
@@ -66,10 +66,12 @@ The studio never sees a Claude login: signing in happens in Claude Code, in a te
 
 1. **Anthropic's Commercial Terms.** Their legal page requires agreeing to them for products that run
    Claude Code. The panel is built to meet its listed conditions: the binary is unmodified, every sign-in
-   method stays available, users pay Anthropic directly, and "Claude Code" isn't in the feature's name. It
-   isn't clear whether starting the user's own copy counts. Accepting the terms is Kyle's call.
+   method stays available, users pay Anthropic directly, and "Claude Code" isn't in the feature's name.
+   Kyle agreed to the terms on 2026-12-22. Signed in with a plan, `claude -p` draws from the plan's limits;
+   Anthropic paused a change to that in June 2026 and may bring it back, so don't advertise plan usage.
 2. **Mac.** The panel hasn't been run there, including finding Claude Code and the sign-in terminal.
-3. **A real sign-in.** The button was checked with a stand-in for Claude Code on Windows and Linux.
+3. **A real sign-in.** Both buttons (Claude plan, API billing) were checked with a stand-in for Claude Code
+   on Windows, and the first one on Linux.
 
 ## Next
 

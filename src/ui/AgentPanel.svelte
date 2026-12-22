@@ -18,17 +18,18 @@
   let logEl = $state<HTMLElement>();
   let atEnd = true;
   const ready = $derived(accepted && agent.status?.loggedIn);
-  const SIGN_IN = 'claude auth login';
+  // Which account pays, in the words of `claude auth status`.
+  const billing = $derived(agent.status?.plan ? `${agent.status.plan} plan` : agent.status?.method === 'api_key' ? 'API key, billed by usage' : '');
 
   async function accept() {
     studio.settings.agentPanel = { ...studio.settings.agentPanel, accepted: true };
     accepted = true;
     await studio.saveSettings();
   }
-  async function signIn() {
+  async function signIn(api = false) {
     signInError = null; signingIn = true;
-    try { await studio.host.invoke!('agent_sign_in'); }
-    catch { signInError = `Couldn't open a terminal. Open one yourself and run: ${SIGN_IN}`; }
+    try { await studio.host.invoke!('agent_sign_in', { api }); }
+    catch { signInError = `Couldn't open a terminal. Open one yourself and run: claude auth login${api ? ' --console' : ''}`; }
   }
 
   onMount(() => {
@@ -75,7 +76,7 @@
       <h3>Work on shaders with an agent</h3>
       <p>Ask for a change and watch it happen: the agent edits the open shader, reads the errors and looks at the picture. You can undo everything it does.</p>
       <ul>
-        <li>It runs the <b>Claude Code</b> on your computer, with your Claude account and its usage limits.</li>
+        <li>It runs the <b>Claude Code</b> on your computer, with your own account and its limits or billing.</li>
         <li>Your messages, the open shader and pictures of it go to Anthropic. Nothing goes to glslop.com, unless you approve a report the agent wrote about the studio.</li>
         <li>It only gets the studio's shader tools. It can't use your files or terminal, or publish.</li>
       </ul>
@@ -86,10 +87,11 @@
           <div class="row"><button class="go" onclick={() => studio.host.open('https://code.claude.com/docs/en/setup')}>how to install it</button><button onclick={() => agent.check()}>check again</button></div></div>
       {:else if !agent.status.loggedIn}
         <div class="box"><p>{signingIn ? 'Finish signing in with the terminal and browser that just opened. This page continues by itself.' : 'Claude Code is installed, but signed out. Signing in opens a terminal.'}</p>
-          <div class="row"><button class="go" onclick={signIn}>{signingIn ? 'open it again' : 'sign in to Claude Code'}</button></div>
+          <div class="row"><button class="go" onclick={() => signIn()}>{signingIn ? 'open it again' : 'sign in to Claude Code'}</button><button onclick={() => signIn(true)} title="sign in with an Anthropic Console account, billed by usage">use API billing</button></div>
+          <p class="small">An API key or cloud provider you've set up in Claude Code works too.</p>
           {#if signInError}<p class="bad">{signInError}</p>{/if}</div>
       {:else}
-        <div class="box"><p>Claude Code is ready{agent.status.plan ? ` (${agent.status.plan} plan)` : ''}.</p>
+        <div class="box"><p>Claude Code is ready{billing ? ` (${billing})` : ''}.</p>
           <div class="row"><button class="go" onclick={accept}>start</button></div></div>
       {/if}
     </div>

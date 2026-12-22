@@ -27,7 +27,7 @@ On the `agent-panel` branch, not released:
 - **Connect your agent:** instructions to paste into any agent, or an MCP setup, with limited tools.
 - **Agent feedback:** agents can report problems with the studio; the human approves each report.
 
-Before release: Anthropic's terms, and a run on a Mac. Then Codex in the panel, and maybe an extension for
+Before a stable release: a run on a Mac. Then Codex in the panel, and maybe an extension for
 regular chat in the Claude app. Details: [docs/design/agent-panel.md](docs/design/agent-panel.md).
 
 ## Next: watch three people use it, then decide 0.2

@@ -1,8 +1,9 @@
 //! Runs the user's own, unmodified Claude Code for the agent panel (src/core/agent.svelte.ts).
 //!
 //! The webview says what to send; this file decides how Claude Code is started. It always gets the
-//! same limits: none of its own tools, none of the user's settings, hooks or MCP servers, and only the
-//! studio's /mcp endpoint. Signing in happens in Claude Code itself; the studio never sees the login.
+//! same limits: none of its own tools, none of the user's hooks, memory or MCP servers, and only the
+//! studio's /mcp endpoint. The user's settings are loaded because an API key or cloud provider can be
+//! set up there. Signing in happens in Claude Code itself; the studio never sees the login.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -88,13 +89,13 @@ fn agent_dir() -> PathBuf {
     crate::config_dir().join("agent")
 }
 
-/// { found, loggedIn, plan }. Only what the panel shows: `claude auth status` also prints the email.
+/// { found, loggedIn, plan, method }. Only what the panel shows: `claude auth status` also prints the email.
 #[tauri::command(async)]
 pub fn agent_status() -> Value {
     let Ok(mut cmd) = claude() else { return json!({ "found": false, "loggedIn": false }) };
     let out = quiet(cmd.args(["auth", "status"]).stdin(Stdio::null())).output();
     let v: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or(Value::Null);
-    json!({ "found": true, "loggedIn": v["loggedIn"] == true, "plan": v["subscriptionType"] })
+    json!({ "found": true, "loggedIn": v["loggedIn"] == true, "plan": v["subscriptionType"], "method": v["authMethod"] })
 }
 
 /// These end up on a command line, in a file name or in a URL.
@@ -134,9 +135,16 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
     let system = agent_dir().join("system.md");
     fs::write(&system, &start.system).map_err(|e| e.to_string())?;
 
+    // A file, not inline JSON: quotes don't survive the .cmd wrapper of an npm install on Windows.
+    let settings = agent_dir().join("settings.json");
+    fs::write(&settings, json!({ "disableAllHooks": true, "outputStyle": "default" }).to_string()).map_err(|e| e.to_string())?;
+
     let mut cmd = claude()?;
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
-        .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"])
+        .args(["--tools", "", "--strict-mcp-config", "--disable-slash-commands"])
+        .args(["--setting-sources", "user", "--permission-mode", "default"])
+        .arg("--settings").arg(&settings)
+        .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
         .args(["--allowedTools", "mcp__studio"])
         .arg("--mcp-config").arg(&mcp)
         .arg("--system-prompt-file").arg(&system)
@@ -196,12 +204,14 @@ pub fn agent_stop(agents: tauri::State<'_, Agents>, run: String) {
 }
 
 /// Open a terminal running `claude auth login`. The user signs in there; the panel polls agent_status.
+/// `api` picks API billing (Anthropic Console) instead of a Claude plan.
 #[tauri::command(async)]
-pub fn agent_sign_in() -> Result<(), String> {
+pub fn agent_sign_in(api: bool) -> Result<(), String> {
+    let how = if api { "--console" } else { "--claudeai" };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        claude()?.args(["auth", "login"]).creation_flags(0x10).spawn().map(|_| ()).map_err(|e| e.to_string()) // CREATE_NEW_CONSOLE
+        claude()?.args(["auth", "login", how]).creation_flags(0x10).spawn().map(|_| ()).map_err(|e| e.to_string()) // CREATE_NEW_CONSOLE
     }
     #[cfg(unix)]
     {
@@ -210,7 +220,7 @@ pub fn agent_sign_in() -> Result<(), String> {
         let script = agent_dir().join("sign-in.command");
         fs::create_dir_all(agent_dir()).map_err(|e| e.to_string())?;
         let quoted = exe.display().to_string().replace('\'', "'\\''");
-        fs::write(&script, format!("#!/bin/sh\n'{quoted}' auth login\n")).map_err(|e| e.to_string())?;
+        fs::write(&script, format!("#!/bin/sh\n'{quoted}' auth login {how}\n")).map_err(|e| e.to_string())?;
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         let terminals: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
             &[("open", &[])]
