@@ -5,6 +5,7 @@
   import type { Studio } from '../studio/api';
   import { parseISF } from '@glslop/core/parse';
   import { jitterStyle, numJitter, wob } from '@glslop/core/jitter';
+  import { docId } from './edits';
   import { fmtMs, speedClass } from './format';
   import ShaderStage from './ShaderStage.svelte';
   import VideoExport from '@glslop/ui/VideoExport.svelte';
@@ -46,7 +47,7 @@
       — this one is kept as-is but no longer shows in browse.</div></div>
   {/if}
   <div class="shaderpage">
-    <ShaderStage {studio} isf={s.isf} shaderId={s.id} filename={`${slug}-${s.id}.fs`}
+    <ShaderStage {studio} isf={s.isf} shaderId={s.id} docKey={docId({ forkOf: s.id })} filename={`${slug}-${s.id}.fs`}
       onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} onApplied={(src: string) => (playing = src)} />
 
     <div class="info-shelf">

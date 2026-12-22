@@ -13,6 +13,12 @@ const COMMANDS: &[&str] = &[
     // agent bridge (main window only; also checked in Rust)
     "bridge_ready",
     "bridge_reply",
+    // the agent panel (runs the user's Claude Code)
+    "agent_status",
+    "agent_start",
+    "agent_send",
+    "agent_stop",
+    "agent_sign_in",
     // d3d11 cost probe
     "probe_start",
     "probe_stop",
@@ -22,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "auth_sign_out",
     "glslop_api",
     "glslop_publish",
+    "feedback_send",
     // the publish confirmation window (its own window only; also checked in Rust)
     "publish_view",
     "publish_decide",

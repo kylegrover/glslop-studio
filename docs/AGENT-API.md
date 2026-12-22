@@ -1,10 +1,43 @@
 # Driving glslop studio from your agent
 
-The studio does not include its own chat or model. Your agent drives it from outside, with whatever
-harness you already use. There are three ways in. All three go to the same tool registry, so a tool a
-mod adds shows up everywhere.
+The studio has an agent panel (Ctrl+J) that runs your own Claude Code. This page is about driving the
+studio from outside instead, with whatever agent you already use. There are two levels of access:
 
-## 1. MCP (recommended for Claude Code, Codex, Cursor, pi, …)
+- **Working on shaders:** the built-in MCP endpoint (section 1). Start here.
+- **Full control**, including changing the studio itself: the bridge, over MCP, HTTP or the CLI
+  (sections 2 to 4). All three go to the same tool registry, so a tool a mod adds shows up in each.
+
+## 1. Built-in MCP endpoint
+
+The studio has to be open. In **Settings → connect your agent**, either:
+
+- **Copy instructions for your agent** and paste them as a message. This works with any agent that can run
+  commands (Claude Code, the Code tab in the Claude app, Codex), with nothing to install or configure.
+- **Copy the MCP setup** for your agent, which makes the tools available in every session.
+
+Regular chat in the Claude app can't use this endpoint: its custom connectors run from Anthropic's servers
+and can't reach your computer. Use section 2 there.
+
+It's a streamable HTTP MCP server, without sessions, so single requests work too:
+
+```
+POST http://127.0.0.1:47615/mcp
+Authorization: Bearer <contents of ~/.glslop-studio/mcp-token>
+```
+
+It offers a fixed list of shader tools: open, edit, undo, set inputs, look, compile, measure, and search
+the corpus, plus `feedback__send`. Pictures come back as images. Shaders are written by strangers and may contain text aimed at
+your agent, so this endpoint takes no file paths, has no `force`, and can't publish, change settings or
+run code. Mod tools don't appear here.
+
+These limits cover what the studio does for the agent. They don't restrict the agent's own file and
+shell tools.
+
+The token survives restarts and doesn't work on the full bridge below. **Disconnect all** in Settings
+replaces it. If another program holds port 47615, the studio picks the next free one and the saved
+address stops working; set `bridgePort` in `settings.json` to choose a different port.
+
+## 2. MCP with full control
 
 ```sh
 claude mcp add glslop-studio -- node /path/to/glslop-studio/bin/glslop-studio-mcp.mjs
@@ -14,7 +47,7 @@ This is a zero-dependency stdio server that forwards to the running studio. Dots
 `__` (`corpus.search` → `corpus__search`). When mods change the tool list, the server sends
 `notifications/tools/list_changed`.
 
-## 2. HTTP
+## 3. HTTP
 
 When the studio launches, it writes `~/.glslop-studio/bridge.json`:
 
@@ -23,7 +56,7 @@ When the studio launches, it writes `~/.glslop-studio/bridge.json`:
 ```
 
 ```
-GET  /tools                 -> { tools: [{ name, description, input, source }], backend }
+GET  /tools                 -> { tools: [{ name, description, input, source }], instructions, backend }
 POST /tools/<name>  {args}  -> { result } | { error }   (400 on error)
 Authorization: Bearer <token>
 ```
@@ -45,7 +78,7 @@ What the token (and any mod) cannot do:
   the authenticated API door for mods is read-only. (A hostile *mod* is a different matter: mods run with
   the app's full file access, so they are trusted code. See the README.)
 
-## 3. CLI
+## 4. CLI
 
 ```sh
 node bin/studio.mjs                          # list tools
@@ -67,6 +100,7 @@ node bin/studio.mjs mods.eval @script.js     # a .js file is sent as {code}
 | `bench.corpus` / `bench.summary` / `bench.stop` | Corpus compile times on this backend vs the D3D11 reference |
 | `viewer.open` (id → detail page, isf/path → editor) / `viewer.setSource` / `viewer.undo` / `viewer.setInputs` / `viewer.state` / `viewer.getSource` / `viewer.snapshot` | Work in front of the human: hot-reload what they are watching, and read their edits and slider values |
 | `ui.toast` / `ui.openView` | Talk to the human, or switch views |
+| `feedback.send` | Report a problem with the studio to its developers. The human approves the text first |
 | `mods.list` / `mods.write` / `mods.reload` / `mods.disable` / `mods.enable` / `mods.eval` | Change the studio itself |
 
 Every tool accepts `{isf}`, `{id}` (corpus) or `{path}` where it makes sense.
@@ -106,6 +140,17 @@ Only one studio runs per user: a second launch focuses the first and exits. A ru
 
 Point a test copy at a local glslop dev server with `{"glslopBase": "http://127.0.0.1:4399"}` in its
 `settings.json`. Sign-ins are stored per server, so this never touches a real glslop.com login.
+
+## Feedback about the studio
+
+When the tools block you, confuse you or lack something, finish the task and then call `feedback.send` with
+`trying` and `problem` (plus `suggestion`, `tool` and `error` if they help). Leave out shader code, file paths
+and anything about the human.
+
+The call returns at once. The human sees the exact text and can send it, drop it, always send, or turn
+feedback off. Reports go to glslop.com's contact form without an account, with the studio's version, the OS
+and how the agent was connected. The limit is 1500 characters and three reports an hour. If the studio
+itself isn't answering, give the human your report instead.
 
 ## Editing next to a human
 

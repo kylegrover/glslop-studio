@@ -7,7 +7,7 @@
   import VideoExport from '@glslop/ui/VideoExport.svelte';
   import { exportAdapters } from './adapters';
   import { fmtMs, speedClass } from './format';
-  import { autosaveAction, autosaveName, shaderFileName, type DocSource } from './edits';
+  import { autosaveAction, autosaveName, docId, shaderFileName, type DocSource } from './edits';
 
   let { studio, params }: { studio: Studio; params: Record<string, any> } = $props();
   const SCRATCH = `/*{
@@ -25,7 +25,7 @@ void main(){
   // Keyed by where the document came from (file path, forked shader id, or the title of raw isf), so
   // two documents with the same title never share one.
   const autosavePath = (doc: DocSource, t: string) => `${studio.host.paths.workspace}/autosave/${autosaveName(doc, t)}`;
-  let doc: DocSource = { title: 'scratch' };
+  let doc = $state.raw<DocSource>({ title: 'scratch' });
   let recovered = $state<string | null>(null);
   let autosaved = false;
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -143,7 +143,7 @@ void main(){
   {/if}
   {#if initial !== null}
     {#key key}
-      <ShaderStage {studio} isf={initial} filename={shaderFileName(title)} editor
+      <ShaderStage {studio} isf={initial} docKey={docId(doc)} filename={shaderFileName(title)} editor
         onCompiled={(ms: number) => (compileMs = ms)} onInputs={(v: Record<string, any>) => (liveInputs = v)} {onSource} onApplied={(src: string) => (playing = src)} />
     {/key}
   {/if}

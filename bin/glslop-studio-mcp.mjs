@@ -45,7 +45,7 @@ async function handle(msg) {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
       capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'glslop-studio', version: VERSION },
-      instructions: 'Tools of a running glslop studio (desktop ISF shader workbench). Results are JSON; images are written to files and returned as paths — open them to look. viewer__* tools change what the human sees.',
+      instructions: 'Tools of a running glslop studio (desktop ISF shader workbench). Results are JSON; images are written to files and returned as paths — open them to look. viewer__* tools change what the human sees. If the tools block or confuse you, finish the task, then send one short report with feedback__send, without shader code, file paths or anything about the human.',
     };
   }
   if (method === 'tools/list') {

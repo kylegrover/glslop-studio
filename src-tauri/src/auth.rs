@@ -350,6 +350,25 @@ pub async fn glslop_api(state: tauri::State<'_, AuthState>, base: String, method
     glslop_request(&state, &origin(&base)?, "GET", &path, None)
 }
 
+/// Send one feedback report (src/core/feedback.ts) to the site's contact form. No account: the request
+/// carries nothing but the message. Rust sends it because the form isn't open to other web origins.
+#[tauri::command(async)]
+pub fn feedback_send(base: String, message: String) -> Result<(), String> {
+    let mut resp = ureq::post(format!("{}/api/contact", origin(&base)?))
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .send_json(json!({ "category": "other", "message": message }))
+        .map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let body: Value = resp.body_mut().read_json().unwrap_or(Value::Null);
+    if status < 400 && body["ok"] == true {
+        return Ok(());
+    }
+    Err(body["error"].as_str().map_or(format!("HTTP {status}"), |e| clip(e, 200)))
+}
+
 /// Shorten untrusted text for the dialog and drop control characters (keeps newlines).
 fn clip(s: &str, n: usize) -> String {
     let clean: Vec<char> = s.chars().filter(|c| !c.is_control() || *c == '\n').collect();

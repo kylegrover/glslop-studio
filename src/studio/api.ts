@@ -15,7 +15,8 @@ export type JsonSchema = Record<string, unknown>;
 
 export interface ToolContext {
   studio: Studio;
-  /** Where the call came from: 'ui', 'bridge' (an agent over HTTP/MCP), 'mod', 'console'. */
+  /** Where the call came from: 'ui', 'bridge' (an agent with the full token), 'mcp' (an agent on the limited
+   *  /mcp endpoint), 'panel' (the agent panel's feedback), 'mod', 'console'. */
   caller: string;
   signal?: AbortSignal;
   /** Report progress; the UI shows it, the bridge ignores it. */

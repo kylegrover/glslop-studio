@@ -1,0 +1,240 @@
+//! Runs the user's own, unmodified Claude Code for the agent panel (src/core/agent.svelte.ts).
+//!
+//! The webview says what to send; this file decides how Claude Code is started. It always gets the
+//! same limits: none of its own tools, none of the user's settings, hooks or MCP servers, and only the
+//! studio's /mcp endpoint. Signing in happens in Claude Code itself; the studio never sees the login.
+
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{Emitter, Manager};
+
+struct Run {
+    stdin: ChildStdin,
+    child: Arc<Mutex<Child>>,
+}
+
+#[derive(Default)]
+pub struct Agents(Mutex<HashMap<String, Run>>);
+
+impl Agents {
+    fn stop(&self, run: &str) {
+        // Dropping stdin also ends it, if the kill only reaches a wrapper script.
+        let gone = self.0.lock().unwrap().remove(run);
+        if let Some(r) = gone {
+            let _ = r.child.lock().unwrap().kill();
+        }
+    }
+    pub fn stop_all(&self) {
+        let runs: Vec<String> = self.0.lock().unwrap().keys().cloned().collect();
+        runs.iter().for_each(|r| self.stop(r));
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Claude Code on PATH, or where its installers put it (an app started from the Dock has a short PATH).
+/// GLSLOP_STUDIO_CLAUDE overrides it, for tests.
+fn find_claude() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("GLSLOP_STUDIO_CLAUDE") {
+        return Some(PathBuf::from(p)).filter(|p| p.is_file());
+    }
+    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.extend([home().join(".local/bin"), home().join(".claude/local")]);
+    if cfg!(windows) {
+        dirs.extend(std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("npm")));
+    } else {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+}
+
+fn claude() -> Result<Command, String> {
+    let exe = find_claude().ok_or("Claude Code isn't installed")?;
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(&exe);
+    // An npm install is a script that needs `node`, which sits next to it.
+    #[cfg(unix)]
+    {
+        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        dirs.extend(exe.parent().map(PathBuf::from));
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        if let Ok(p) = std::env::join_paths(dirs) {
+            cmd.env("PATH", p);
+        }
+    }
+    Ok(cmd)
+}
+
+/// No console window flashing up behind the app.
+fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+fn agent_dir() -> PathBuf {
+    crate::config_dir().join("agent")
+}
+
+/// { found, loggedIn, plan }. Only what the panel shows: `claude auth status` also prints the email.
+#[tauri::command(async)]
+pub fn agent_status() -> Value {
+    let Ok(mut cmd) = claude() else { return json!({ "found": false, "loggedIn": false }) };
+    let out = quiet(cmd.args(["auth", "status"]).stdin(Stdio::null())).output();
+    let v: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or(Value::Null);
+    json!({ "found": true, "loggedIn": v["loggedIn"] == true, "plan": v["subscriptionType"] })
+}
+
+/// These end up on a command line, in a file name or in a URL.
+fn plain(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+}
+
+#[derive(serde::Deserialize)]
+pub struct Start {
+    /// This process, in later calls and events.
+    run: String,
+    /// The conversation; the /mcp endpoint uses it to keep the agent on its own shader.
+    chat: String,
+    session: String,
+    resume: bool,
+    model: Option<String>,
+    system: String,
+}
+
+#[tauri::command(async)]
+pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
+    let model = start.model.as_deref().filter(|m| !m.is_empty());
+    if ![&start.run, &start.chat, &start.session].iter().all(|s| plain(s, 64)) || model.is_some_and(|m| !plain(m, 64)) {
+        return Err("bad agent id".into());
+    }
+    let bridge = app.state::<Arc<Mutex<crate::BootInfo>>>().lock().unwrap().bridge_url.clone().ok_or("the agent bridge isn't running")?;
+    let token = fs::read_to_string(crate::config_dir().join("mcp-token")).map_err(|e| format!("mcp-token: {e}"))?;
+    // An empty folder of its own, so it doesn't pick up a project.
+    let cwd = agent_dir().join("cwd");
+    fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
+    let mcp = agent_dir().join("mcp").join(format!("{}.json", start.chat));
+    fs::create_dir_all(mcp.parent().unwrap()).map_err(|e| e.to_string())?;
+    crate::write_private(&mcp, &json!({ "mcpServers": { "studio": {
+        "type": "http", "url": format!("{bridge}/mcp?chat={}", start.chat),
+        "headers": { "Authorization": format!("Bearer {}", token.trim()) },
+    } } }).to_string());
+    let system = agent_dir().join("system.md");
+    fs::write(&system, &start.system).map_err(|e| e.to_string())?;
+
+    let mut cmd = claude()?;
+    cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
+        .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"])
+        .args(["--allowedTools", "mcp__studio"])
+        .arg("--mcp-config").arg(&mcp)
+        .arg("--system-prompt-file").arg(&system)
+        .args([if start.resume { "--resume" } else { "--session-id" }, start.session.as_str()]);
+    if let Some(m) = model {
+        cmd.args(["--model", m]);
+    }
+    let mut child = quiet(cmd.current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))
+        .spawn()
+        .map_err(|e| format!("couldn't start Claude Code: {e}"))?;
+    let (stdin, stdout, mut stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let child = Arc::new(Mutex::new(child));
+    app.state::<Agents>().0.lock().unwrap().insert(start.run.clone(), Run { stdin, child: child.clone() });
+
+    let errors = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = stderr.read_to_end(&mut s);
+        let s = String::from_utf8_lossy(&s).trim().to_string();
+        s.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect::<String>()
+    });
+    std::thread::spawn(move || {
+        let run = start.run;
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                let _ = app.emit_to("main", "agent:event", json!({ "run": run, "event": event }));
+            }
+        }
+        // Output has ended, so it is on its way out; don't wait forever if it isn't.
+        for i in 0..100 {
+            let mut c = child.lock().unwrap();
+            if !matches!(c.try_wait(), Ok(None)) {
+                break;
+            }
+            if i == 99 {
+                let _ = c.kill();
+            }
+            drop(c);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        app.state::<Agents>().0.lock().unwrap().remove(&run);
+        let _ = app.emit_to("main", "agent:exit", json!({ "run": run, "error": errors.join().unwrap_or_default() }));
+    });
+    Ok(())
+}
+
+/// One stream-json message to a running agent.
+#[tauri::command(async)]
+pub fn agent_send(agents: tauri::State<'_, Agents>, run: String, message: Value) -> Result<(), String> {
+    let mut runs = agents.0.lock().unwrap();
+    let r = runs.get_mut(&run).ok_or("the agent isn't running")?;
+    writeln!(r.stdin, "{message}").and_then(|_| r.stdin.flush()).map_err(|e| format!("couldn't reach the agent: {e}"))
+}
+
+#[tauri::command(async)]
+pub fn agent_stop(agents: tauri::State<'_, Agents>, run: String) {
+    agents.stop(&run);
+}
+
+/// Open a terminal running `claude auth login`. The user signs in there; the panel polls agent_status.
+#[tauri::command(async)]
+pub fn agent_sign_in() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        claude()?.args(["auth", "login"]).creation_flags(0x10).spawn().map(|_| ()).map_err(|e| e.to_string()) // CREATE_NEW_CONSOLE
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = find_claude().ok_or("Claude Code isn't installed")?;
+        let script = agent_dir().join("sign-in.command");
+        fs::create_dir_all(agent_dir()).map_err(|e| e.to_string())?;
+        let quoted = exe.display().to_string().replace('\'', "'\\''");
+        fs::write(&script, format!("#!/bin/sh\n'{quoted}' auth login\n")).map_err(|e| e.to_string())?;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        let terminals: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+            &[("open", &[])]
+        } else {
+            &[("x-terminal-emulator", &["-e"]), ("gnome-terminal", &["--"]), ("konsole", &["-e"]), ("xterm", &["-e"])]
+        };
+        for (term, args) in terminals {
+            if Command::new(term).args(*args).arg(&script).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("no terminal found".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn ids_cannot_become_flags_or_paths() {
+        assert!(plain("claude-opus-5.6", 64));
+        for bad in ["", "--resume", "../x", "a b", "a\"b", "a&b", &"x".repeat(65)] {
+            assert!(!plain(bad, 64), "{bad}");
+        }
+    }
+}

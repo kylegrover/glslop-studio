@@ -2,6 +2,8 @@
 // reply with `bridge_reply`. Any registered, non-hidden tool is callable — including ones a mod added
 // a second ago. See docs/AGENT-API.md.
 import type { Studio } from './api';
+import { feedbackHint } from './connect';
+import { handleMcp } from './mcp';
 
 export function toolListing(studio: Studio, all = false) {
   return studio.tools.list()
@@ -15,7 +17,8 @@ export async function startBridge(studio: Studio): Promise<void> {
   await host.listen('bridge:call', async ({ id, tool, args }: { id: string; tool: string; args: any }) => {
     let reply: unknown;
     try {
-      if (tool === '__list') reply = { tools: toolListing(studio, !!args?.all), studio: studio.version, backend: host.boot.angleBackend };
+      if (tool === '__list') reply = { tools: toolListing(studio, !!args?.all), studio: studio.version, backend: host.boot.angleBackend, instructions: feedbackHint('feedback.send') };
+      else if (tool === '__mcp') reply = { result: jsonSafe(await handleMcp(studio, args.msg, args.chat)) };
       else reply = { result: jsonSafe(await studio.call(tool, args, { caller: 'bridge' })) };
     } catch (e) {
       reply = { error: String((e as Error)?.message ?? e) };

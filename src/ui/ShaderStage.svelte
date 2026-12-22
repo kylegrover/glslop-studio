@@ -26,8 +26,10 @@
     /** Editing from the start (the editor view). Otherwise casual viewing: fps only, and the cost
      *  gauges (which compile the shader twice more in the background) wait until the first edit. */
     editor?: boolean;
+    /** Which document this is (see docId in edits.ts). The agent panel keeps a conversation per document. */
+    docKey?: string | null;
   }
-  let { studio, isf, shaderId = null, filename = 'shader.fs', onCompiled, onInputs, onSource, onApplied, editor = false }: Props = $props();
+  let { studio, isf, shaderId = null, filename = 'shader.fs', onCompiled, onInputs, onSource, onApplied, editor = false, docKey = null }: Props = $props();
 
   const HEADER_RE = /\/\*\s*(\{[\s\S]*?\})\s*\*\//;
   function bodyStartIndex(src: string): number {
@@ -278,7 +280,7 @@
     ];
     // Agents drive the page through studio.state.viewer (same contract as the scratch editor).
     const handle = {
-      get id() { return shaderId; }, get title() { return filename; }, get source() { return source; },
+      docKey, get id() { return shaderId; }, get title() { return filename; }, get source() { return source; },
       get values() { return currentInputs(); }, get errors() { return compileErr ? [compileErr] : []; }, get compileMs() { return compileMs; },
       get renderer() { return renderer; }, canvas: canvasEl,
       setSource: async (src: string, _title?: string, from = 'agent', force = false) => {
@@ -294,6 +296,8 @@
         return { ok: compileOk, errors: compileErr ? [compileErr] : [], compileMs };
       },
       get weight() { return { fps, desktop: wDesktop, browser: wBrowser, measuring: wBusy }; },
+      // Differs from what was opened, applied or not, and it isn't just an agent's own update.
+      get humanWork() { return humanEdits(source, isf, lastOutside); },
       get dirty() { return humanEdits(source, applied, lastOutside); }, get undoDepth() { return history.length; },
       undo: async (force = false) => ({ undone: await undoUpdate('agent', force), ok: compileOk, errors: compileErr ? [compileErr] : [], undoDepth: history.length }),
       setValue: (name: string, v: any) => {
@@ -305,14 +309,19 @@
         else disp[name] = +v;
         renderer?.setInputValue(name, v);
       },
+      // The human asked the agent about what is in the editor: apply it, and let the agent replace it
+      // even if it's broken. Anything typed after this is theirs again.
+      handOver: async () => { const text = source; if (text !== applied) { await apply(false, text); lastOutside = text; } },
+      goToLine: (n: number) => codeArea?.scrollToChar(source.split('\n').slice(0, n - 1).join('\n').length + (n > 1 ? 1 : 0), true),
       play: (on = true) => { if (on === paused) togglePlay(); },
       snapshot: () => canvasEl.toDataURL('image/png'),
     };
     studio.state.viewer = handle;
+    studio.events.emit('viewer:changed');
     return () => {
       // A closed stage must not keep answering agent calls. Only clear it if it is still ours: the
       // next stage may already have mounted.
-      if (studio.state.viewer === handle) studio.state.viewer = null;
+      if (studio.state.viewer === handle) { studio.state.viewer = null; studio.events.emit('viewer:changed'); }
       clearTimeout(weightTimer); weightSeq++; // no background measuring for a closed stage
       cancelAnimationFrame(raf); ro.disconnect();
       document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('visibilitychange', onVis);
@@ -479,7 +488,7 @@
   .col-params, .col-code { position: relative; border: 2px solid var(--line); background: var(--paper); box-shadow: 3px 3px 0 rgba(0,0,0,.25); }
   .col-params > .inner, .col-code > .inner { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
   .col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 2px solid var(--line); background: #cbc9bb; }
-  .head-right { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+  .head-right { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; min-width: 0; align-items: center; gap: 6px; font-size: 11px; }
   .jump { display: inline-flex; gap: 4px; margin-right: 2px; }
   .jump-btn, .expand-btn { font-family: var(--mono); font-size: 11px; padding: 1px 6px; background: var(--paper); color: #000; border: 2px outset var(--paper); cursor: pointer; }
   .jump-btn:hover, .expand-btn:hover { background: var(--slime); }
@@ -517,9 +526,8 @@
   .code-actions .btn { font-size: 12px; padding: 3px 9px; border-width: 3px; }
   .code-actions .apply { background: #cbc9bb; opacity: .7; }
   .code-actions .apply.hot { background: var(--slime); opacity: 1; }
-  @media (max-width: 1100px) {
-    .studio, .studio.expanded { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .col-canvas { grid-column: 1 / -1; }
-    .col-params, .col-code { height: 60vh; }
-  }
+  /* The shell sets data-narrow from the room the page really has, which the agent panel can shrink. */
+  :global(main[data-narrow]) .studio, :global(main[data-narrow]) .studio.expanded { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  :global(main[data-narrow]) .col-canvas { grid-column: 1 / -1; }
+  :global(main[data-narrow]) .col-params, :global(main[data-narrow]) .col-code { height: 60vh; }
 </style>

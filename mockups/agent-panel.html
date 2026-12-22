@@ -1,0 +1,466 @@
+<!doctype html>
+<!-- Clickable mockup of the built-in agent panel (docs/design/agent-panel.md). Not part of the app
+     build: open it with `npx vite mockups --port 5181` or straight from disk. No real agent runs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>glslop studio · agent panel mockup</title>
+<link rel="stylesheet" href="../packages/ui/src/brutal.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; font-size: 14px; }
+  button, select, input, textarea { font-family: var(--mono); font-size: 12px; }
+  .app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+  .head { border-bottom: 6px double var(--line); background: repeating-linear-gradient(137deg, var(--paper) 0 14px, #dedcce 14px 28px); display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 18px 6px; }
+  .wordmark { font-family: var(--display); font-weight: 700; font-size: 34px; letter-spacing: -2px; text-shadow: 3px 3px 0 var(--slime), 6px 6px 0 var(--magenta); transform: rotate(-5deg); display: inline-block; }
+  .wordmark b { color: var(--magenta); }
+  .wordmark .studio { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; text-shadow: none; background: #000; color: var(--slime); padding: 0 5px; margin-left: 6px; vertical-align: middle; }
+  nav { display: flex; gap: 4px; align-items: center; }
+  nav button { padding: 2px 9px; border: 3px outset var(--paper); background: var(--paper); cursor: pointer; font-size: 13px; }
+  nav button:hover { background: var(--slime); border-color: var(--slime); }
+  nav button.on { background: var(--magenta); color: #fff; border-color: var(--magenta); }
+  nav button.agent { background: #000; color: var(--slime); border-color: #000; }
+  .body { display: grid; min-height: 0; }
+  .body.dock-right { grid-template-columns: 1fr 6px var(--w, 400px); }
+  .body.dock-left { grid-template-columns: var(--w, 400px) 6px 1fr; }
+  .body.dock-left .agent-panel { order: -2; } .body.dock-left .splitter { order: -1; }
+  .body.dock-bottom { grid-template-columns: 1fr; grid-template-rows: 1fr 6px var(--h, 300px); }
+  .body.closed { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .body.closed .agent-panel, .body.closed .splitter { display: none; }
+  .splitter { background: var(--line); cursor: col-resize; }
+  .dock-bottom .splitter { cursor: row-resize; }
+  /* fake editor + stage */
+  .work { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; min-height: 0; }
+  .editor { background: #fffdf3; border: 2px solid var(--line); padding: 8px; font-family: var(--mono); font-size: 12px; white-space: pre; overflow: auto; line-height: 1.45; }
+  .editor .hl { background: #ffe14a; }
+  .editor .errline { background: var(--warn); color: #fff; }
+  .stagewrap { display: grid; grid-template-rows: 1fr auto; gap: 6px; min-height: 0; }
+  canvas.stage { width: 100%; height: 100%; border: 2px solid var(--line); background: #000; min-height: 0; }
+  .stagebar { display: flex; gap: 8px; font-size: 11px; align-items: center; }
+  .chip { font-size: 11px; padding: 0 5px; border: 1px solid var(--line); white-space: nowrap; }
+  .ok { background: var(--slime); } .bad { background: var(--warn); color: #fff; }
+  /* panel */
+  .agent-panel { display: grid; grid-template-rows: auto 1fr auto; background: var(--paper); min-height: 0; border-left: 0; }
+  .ph { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 5px 6px; border-bottom: 3px double var(--line); background: #e8e6dc; }
+  .ph select { max-width: 190px; }
+  .ph .grow { flex: 1; }
+  .ph button, .card button, .composer button, .setup button { background: var(--paper); border: 2px outset #e8e6dc; padding: 1px 7px; cursor: pointer; }
+  .ph button:active, .card button:active { border-style: inset; }
+  button.primary { background: var(--slime) !important; border-color: var(--slime) !important; font-weight: bold; }
+  button.danger { background: var(--warn) !important; color: #fff; border-color: var(--warn) !important; }
+  .model { background: #000; color: var(--slime); padding: 1px 6px; font-size: 11px; cursor: pointer; border: 0; }
+  .log { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 92%; padding: 5px 8px; border: 2px solid var(--line); font-size: 13px; line-height: 1.4; }
+  .msg.user { align-self: flex-end; background: #fff; box-shadow: 3px 3px 0 var(--magenta); }
+  .msg.agent { align-self: flex-start; background: #fffdf3; }
+  .card { border: 2px solid var(--line); background: #fff; box-shadow: 4px 4px 0 var(--line); font-size: 12px; }
+  .card .ct { display: flex; gap: 6px; align-items: center; padding: 3px 6px; background: #000; color: var(--slime); font-size: 11px; letter-spacing: .5px; }
+  .card .ct .grow { flex: 1; }
+  .card .cb { padding: 6px; display: grid; gap: 6px; }
+  .card.cerr .ct { background: var(--warn); color: #fff; }
+  .card.q .ct { background: var(--magenta); color: #fff; }
+  .card.var .ct { background: #ffe14a; color: #000; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .thumbs { display: flex; gap: 6px; align-items: center; }
+  .thumbs canvas { width: 96px; height: 60px; border: 2px solid var(--line); background: #000; }
+  .diff { font-family: var(--mono); font-size: 11px; background: #fffdf3; border: 1px solid var(--line); padding: 4px; white-space: pre; overflow: auto; max-height: 140px; }
+  .diff .a { background: #c8ffbb; } .diff .d { background: #ffc9bd; }
+  .variants { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .variant { border: 2px solid var(--line); cursor: pointer; background: #000; position: relative; }
+  .variant canvas { width: 100%; height: 80px; display: block; }
+  .variant span { position: absolute; left: 4px; top: 2px; background: #000; color: var(--slime); font-size: 11px; padding: 0 4px; }
+  .variant.picked { outline: 4px solid var(--magenta); }
+  .tool { font-size: 11px; opacity: .7; align-self: flex-start; }
+  .composer { border-top: 3px double var(--line); padding: 6px; display: grid; gap: 5px; background: #e8e6dc; }
+  .composer textarea { resize: none; height: 54px; border: 2px inset #cfcdbf; padding: 4px; }
+  .attach { display: flex; gap: 4px; flex-wrap: wrap; }
+  .attach .chip { background: #fff; }
+  .attach .chip b { cursor: pointer; margin-left: 4px; }
+  .working { font-size: 11px; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; background: var(--magenta); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  /* setup */
+  .setup { overflow: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
+  .setup h3 { margin: 0; font-family: var(--mono); font-size: 14px; }
+  .setup p { margin: 0; font-size: 13px; line-height: 1.45; }
+  .setup ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+  .prov { border: 2px solid var(--line); background: #fff; padding: 8px; display: grid; gap: 6px; box-shadow: 3px 3px 0 var(--line); }
+  .prov.done { box-shadow: 3px 3px 0 var(--slime); }
+  .prov .pt { display: flex; align-items: center; gap: 8px; font-weight: bold; }
+  .prov .pt .grow { flex: 1; }
+  .prov small { font-size: 11px; opacity: .8; }
+  .bar { height: 14px; border: 2px solid var(--line); background: #fff; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--slime); transition: width .1s linear; }
+  .term { background: #000; color: #ddd; font-family: var(--mono); font-size: 11px; padding: 6px; white-space: pre-wrap; }
+  .term b { color: var(--slime); font-weight: normal; }
+  .statusbar { display: flex; gap: 16px; padding: 3px 14px; font-size: 11px; border-top: 2px solid var(--line); background: var(--paper); }
+  .mocknote { position: fixed; left: 10px; bottom: 28px; background: #ffe600; border: 2px solid var(--line); padding: 4px 8px; font-size: 11px; max-width: 360px; box-shadow: 3px 3px 0 var(--line); z-index: 9; }
+  .mocknote select { font-size: 11px; }
+  .pop { position: fixed; inset: 40px 40px auto auto; width: 420px; height: 70vh; border: 3px solid var(--line); box-shadow: 8px 8px 0 var(--magenta); z-index: 20; }
+  .pop .wt { background: #000; color: #fff; font-size: 11px; padding: 3px 6px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="head">
+    <span class="wordmark">glsl<b>op</b><span class="studio">studio</span></span>
+    <nav>
+      <button>browse</button><button class="on">new</button><button>glsl</button><button>settings</button>
+      <button class="agent" id="agentBtn" title="built-in agent (Ctrl+J)">✶ agent</button>
+    </nav>
+  </header>
+  <div class="body dock-right" id="body">
+    <section class="work">
+      <div class="editor" id="editor"></div>
+      <div class="stagewrap">
+        <canvas class="stage" id="stage" width="640" height="400"></canvas>
+        <div class="stagebar"><span class="chip ok" id="compileChip">compiles · 12 ms</span><span>hue-swirl.fs</span><span class="muted">fps 60</span></div>
+      </div>
+    </section>
+    <div class="splitter" id="splitter" title="drag to resize"></div>
+    <aside class="agent-panel" id="panel"></aside>
+  </div>
+  <footer class="statusbar"><span><b>CONTENT = CC0</b></span><span>gpu: d3d11</span><span id="agentStatus">agent: off</span></footer>
+</div>
+
+<div class="mocknote">
+  <b>mockup</b> · nothing real runs. Jump to:
+  <select id="jump">
+    <option value="optin">1 · opt in</option>
+    <option value="download">2 · download</option>
+    <option value="connect">3 · connect accounts</option>
+    <option value="chat" selected>4 · shader chat</option>
+    <option value="global">5 · global chat</option>
+  </select>
+  dock: <select id="dock"><option>right</option><option>left</option><option>bottom</option><option>window</option></select>
+</div>
+
+<script>
+// ---- fake shader rendering, so thumbnails and variants look alive -----------------------------
+const SRC = `/*{ "DESCRIPTION": "hue swirl",
+  "INPUTS": [ { "NAME": "speed", "TYPE": "float",
+              "DEFAULT": 0.6, "MIN": 0, "MAX": 3 } ] }*/
+void main() {
+  vec2 p = isf_FragNormCoord - 0.5;
+  float a = atan(p.y, p.x) + TIME * speed;
+  float r = length(p);
+  vec3 c = 0.5 + 0.5 * cos(a + r * 9.0 + vec3(0, 2, 4));
+  gl_FragColor = vec4(c, 1.0);
+}`;
+const editor = document.getElementById('editor');
+function showSource(src, highlight) {
+  editor.innerHTML = '';
+  src.split('\n').forEach((l, i) => {
+    const d = document.createElement('div');
+    d.textContent = l || ' ';
+    if (highlight && highlight.lines.includes(i + 1)) d.className = highlight.kind;
+    editor.append(d);
+  });
+}
+showSource(SRC);
+
+function painter(canvas, opts) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const img = ctx.createImageData(w, h);
+  return (t) => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const px = x / w - 0.5, py = (y / h - 0.5) * h / w;
+      const a = Math.atan2(py, px) * (opts.arms || 1) + t * opts.speed;
+      const r = Math.hypot(px, py);
+      const k = (x + y * w) * 4;
+      for (let c = 0; c < 3; c++) img.data[k + c] = 255 * (0.5 + 0.5 * Math.cos(a + r * opts.ring + c * opts.spread + opts.phase));
+      img.data[k + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  };
+}
+const painters = [];
+const addPainter = (canvas, opts) => painters.push(painter(canvas, opts));
+const stage = document.getElementById('stage');
+stage.width = 240; stage.height = 150;
+let stageOpts = { speed: .6, ring: 9, spread: 2, phase: 0, arms: 1 };
+addPainter(stage, new Proxy({}, { get: (_, k) => stageOpts[k] }));
+(function loop(t) { painters.forEach((p) => p(t / 1000)); requestAnimationFrame(loop); })(0);
+
+// ---- panel states -----------------------------------------------------------------------------
+const panel = document.getElementById('panel');
+const body = document.getElementById('body');
+const agentStatus = document.getElementById('agentStatus');
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+let state = 'chat';
+const connected = { chatgpt: false, claude: false, key: false };
+
+function render(s) {
+  state = s; document.getElementById('jump').value = s;
+  painters.length = 1; // keep the stage painter
+  panel.replaceChildren();
+  ({ optin, download, connect, chat, global: globalChat })[s]();
+}
+
+function setupHead(title) {
+  return h(`<div class="ph"><b>✶ agent</b><span class="grow"></span><span class="muted">${title}</span><button title="close" onclick="toggle()">×</button></div>`);
+}
+
+function optin() {
+  agentStatus.textContent = 'agent: off';
+  panel.append(setupHead('setup'), h(`<div class="setup">
+    <h3>Built-in agent</h3>
+    <p>An AI agent that works on your shaders with you: it edits and compiles, reads errors, looks at the stage, and asks when it needs a choice.</p>
+    <ul>
+      <li><b>Your account pays:</b> your ChatGPT plan, your Claude plan (through Claude Code), or an API key.</li>
+      <li><b>What's sent:</b> the shader you're working on, its errors and screenshots, to the provider you pick. Nothing goes to glslop.com.</li>
+      <li><b>Download:</b> about 60 MB (the Pi agent engine). Remove it any time in Settings.</li>
+      <li>Agents connected over MCP keep working as before.</li>
+    </ul>
+    <div class="row"><button class="primary" onclick="render('download')">Turn on</button><button onclick="toggle()">Not now</button></div>
+  </div>`), h('<div></div>'));
+}
+
+function download() {
+  agentStatus.textContent = 'agent: downloading';
+  const el = h(`<div class="setup">
+    <h3>Getting the agent engine</h3>
+    <p class="muted" id="dlText">Downloading Pi 1.10.0 for Windows (x64)…</p>
+    <div class="bar"><i id="dlBar"></i></div>
+    <small class="muted">From github.com/earendil-works/pi, checked against its published SHA256.</small>
+    <div class="row"><button onclick="render('optin')">Cancel</button></div>
+  </div>`);
+  panel.append(setupHead('setup'), el, h('<div></div>'));
+  let p = 0;
+  const iv = setInterval(() => {
+    p += 4 + Math.random() * 6;
+    const bar = document.getElementById('dlBar'); if (!bar) return clearInterval(iv);
+    bar.style.width = Math.min(100, p) + '%';
+    document.getElementById('dlText').textContent = p < 100 ? `Downloading… ${Math.min(62, Math.round(p * .62))} of 62 MB` : 'Verifying checksum… ✓';
+    if (p >= 100) { clearInterval(iv); setTimeout(() => render('connect'), 500); }
+  }, 90);
+}
+
+function connect() {
+  agentStatus.textContent = 'agent: not connected';
+  const el = h(`<div class="setup">
+    <h3>Connect an account</h3>
+    <p class="muted">Connect one or more. You can switch between them in the panel.</p>
+
+    <div class="prov ${connected.chatgpt ? 'done' : ''}" id="pChat">
+      <div class="pt">ChatGPT <span class="chip">recommended</span><span class="grow"></span>${connected.chatgpt ? '<span class="chip ok">✓ connected</span>' : ''}</div>
+      <small>Uses your ChatGPT plan (Go, Plus, Pro, Business) through OpenAI's Sign in with ChatGPT.</small>
+      <div class="row" id="chatRow">${connected.chatgpt ? '<button onclick="disconnect(\'chatgpt\')">sign out</button>' : '<button class="primary" onclick="signChat()">Sign in with ChatGPT</button>'}</div>
+    </div>
+
+    <div class="prov ${connected.claude ? 'done' : ''}" id="pClaude">
+      <div class="pt">Claude (via Claude Code)<span class="grow"></span>${connected.claude ? '<span class="chip ok">✓ signed in · Max</span>' : ''}</div>
+      <small>Uses your Claude plan through your own Claude Code install. Anthropic requires that you sign in to Claude Code yourself, so this opens a terminal.</small>
+      <div class="row" id="claudeRow">${connected.claude ? '<button onclick="disconnect(\'claude\')">how to sign out</button>' : '<span class="chip">Claude Code 2.1 found · signed out</span><button class="primary" onclick="signClaude()">Sign in…</button>'}</div>
+    </div>
+
+    <div class="prov ${connected.key ? 'done' : ''}">
+      <div class="pt">API key<span class="grow"></span>${connected.key ? '<span class="chip ok">✓ Anthropic key</span>' : ''}</div>
+      <small>Pay per use. Stored on this computer only.</small>
+      <div class="row"><select><option>Anthropic</option><option>OpenAI</option><option>Google Gemini</option><option>OpenRouter</option></select><input type="password" placeholder="paste key" style="flex:1;min-width:120px"><button onclick="connected.key=true;render('connect')">Test & save</button></div>
+    </div>
+
+    <details><summary>More providers…</summary><p class="muted" style="margin-top:6px">GitHub Copilot, Google AI Ultra, xAI and others sign in through Pi's own menu, in a terminal.</p><div class="row"><button onclick="termDemo('pi auth login', 'Pick a provider with the arrow keys…')">Open login menu…</button></div></details>
+
+    <div class="row"><span class="grow"></span><button class="primary" ${connected.chatgpt || connected.claude || connected.key ? '' : 'disabled'} onclick="render('chat')">Start →</button></div>
+  </div>`);
+  panel.append(setupHead('connect'), el, h('<div></div>'));
+}
+function signChat() {
+  document.getElementById('chatRow').innerHTML = '<span class="working"><span class="dot"></span>Finish in your browser…</span><button onclick="render(\'connect\')">cancel</button> <a href="#" onclick="pasteBox();return false" style="font-size:11px">browser didn\'t come back?</a>';
+  setTimeout(() => { if (state === 'connect' && !connected.chatgpt) { connected.chatgpt = true; render('connect'); } }, 2200);
+}
+function pasteBox() {
+  document.getElementById('chatRow').innerHTML = '<input placeholder="paste the address from your browser" style="flex:1"><button onclick="connected.chatgpt=true;render(\'connect\')">continue</button>';
+}
+function signClaude() {
+  termDemo('claude auth login', 'Opening browser to sign in…\nWaiting for authentication…');
+  document.getElementById('claudeRow').innerHTML = '<span class="working"><span class="dot"></span>Follow the steps in the terminal window. This card updates by itself.</span><button onclick="navigator.clipboard?.writeText(\'claude auth login\')">copy command</button>';
+  setTimeout(() => { if (state === 'connect') { connected.claude = true; document.querySelector('.pop')?.remove(); render('connect'); } }, 3500);
+}
+function termDemo(cmd, out) {
+  document.querySelector('.pop')?.remove();
+  document.body.append(h(`<div class="pop" style="height:180px;width:460px;top:auto;bottom:80px;left:60px"><div class="wt"><span>Terminal</span><span style="cursor:pointer" onclick="this.closest('.pop').remove()">×</span></div><div class="term" style="height:100%"><b>$</b> ${cmd}\n${out}</div></div>`));
+}
+function disconnect(k) { connected[k] = false; render('connect'); }
+
+// ---- shader chat --------------------------------------------------------------------------------
+function chatHead(kind) {
+  return h(`<div class="ph">
+    <select title="conversation" onchange="render(this.value)">
+      <option value="chat" ${kind === 'chat' ? 'selected' : ''}>◉ hue-swirl.fs</option>
+      <option value="chat">○ plasma-grid (fork)</option>
+      <option value="chat">○ scratch</option>
+      <option value="global" ${kind === 'global' ? 'selected' : ''}>◆ global · my work</option>
+    </select>
+    <span class="grow"></span>
+    <button class="model" title="account and model" onclick="render('connect')">ChatGPT · gpt-6.2-sol</button>
+    <button title="new chat">＋</button>
+    <button title="dock / pop out" onclick="cycleDock()">⇆</button>
+    <button title="close (Ctrl+J)" onclick="toggle()">×</button>
+  </div>`);
+}
+
+function chat() {
+  agentStatus.textContent = 'agent: ChatGPT · idle';
+  const log = h('<div class="log" id="log"></div>');
+  panel.append(chatHead('chat'), log, composer('hue-swirl.fs'));
+  log.append(
+    h('<div class="msg user">make it feel more like a slow vortex, and less rainbow</div>'),
+    h('<div class="tool">▸ viewer.getSource · viewer.snapshot</div>'),
+    h('<div class="msg agent">Slowing the rotation and pulling the palette toward two hues. I\'ll also twist the angle by radius so it reads as a vortex.</div>'),
+  );
+  const ch = changeCard(1, 'compiled ✓ 14 ms', [
+    ['d', '  float a = atan(p.y, p.x) + TIME * speed;'],
+    ['a', '  float a = atan(p.y, p.x) + TIME * speed * 0.4 - r * 6.0;'],
+    ['d', '  vec3 c = 0.5 + 0.5 * cos(a + r * 9.0 + vec3(0, 2, 4));'],
+    ['a', '  vec3 c = mix(vec3(0.05, 0.1, 0.3), vec3(0.9, 0.3, 0.6),'],
+    ['a', '              0.5 + 0.5 * cos(a * 2.0));'],
+  ], { speed: .6, ring: 9, spread: 2, phase: 0, arms: 1 }, { speed: .24, ring: -6, spread: .6, phase: 1, arms: 2 });
+  log.append(ch);
+  stageOpts = { speed: .24, ring: -6, spread: .6, phase: 1, arms: 2 };
+  log.append(
+    h('<div class="msg user">nice. can you add a glow in the center</div>'),
+    errorCard(),
+    h('<div class="msg agent">Fixed: GLSL ES 1.00 needs <code>pow(r, 2.0)</code>, not an int exponent. Before I tune it, how strong should the glow be?</div>'),
+    questionCard(),
+  );
+  log.scrollTop = 1e9;
+}
+
+function changeCard(n, status, lines, before, after) {
+  const el = h(`<div class="card">
+    <div class="ct"><span>CHANGE ${n}</span><span class="grow"></span><span>${status}</span></div>
+    <div class="cb">
+      <div class="thumbs"><canvas width="96" height="60"></canvas><span>→</span><canvas width="96" height="60"></canvas><span class="grow"></span></div>
+      <div class="diff" hidden>${lines.map(([k, l]) => `<div class="${k}">${k === 'a' ? '+' : '-'} ${l.replace(/</g, '&lt;')}</div>`).join('')}</div>
+      <div class="row"><button onclick="this.closest('.cb').querySelector('.diff').hidden^=1">show diff</button><button onclick="revert(this)">↶ revert to before</button><span class="muted">in hue-swirl.fs · undo point ${n}</span></div>
+    </div></div>`);
+  const [a, b] = el.querySelectorAll('canvas');
+  addPainter(a, before); addPainter(b, after);
+  return el;
+}
+function revert(btn) {
+  btn.textContent = '✓ reverted'; btn.disabled = true;
+  stageOpts = { speed: .6, ring: 9, spread: 2, phase: 0, arms: 1 };
+  document.getElementById('compileChip').textContent = 'compiles · 12 ms';
+}
+
+function errorCard() {
+  showSource(SRC.replace('gl_FragColor = vec4(c, 1.0);', 'c += 0.4 / pow(r, 2);\n  gl_FragColor = vec4(c, 1.0);'), { lines: [9], kind: 'errline' });
+  const el = h(`<div class="card cerr">
+    <div class="ct"><span>COMPILE ERROR</span><span class="grow"></span><span>change 2 · fixed below</span></div>
+    <div class="cb"><div><b>line 9:</b> 'pow' : no matching overloaded function found</div>
+    <div class="row"><button onclick="jumpTo(9)">jump to line 9</button><span class="muted">the agent saw this and retried</span></div></div></div>`);
+  setTimeout(() => showSource(SRC.replace('gl_FragColor = vec4(c, 1.0);', 'c += 0.4 / pow(r, 2.0);\n  gl_FragColor = vec4(c, 1.0);'), { lines: [9], kind: 'hl' }), 600);
+  return el;
+}
+function jumpTo(line) { const d = editor.children[line - 1]; d?.scrollIntoView({ block: 'center' }); d.className = 'hl'; }
+
+function questionCard() {
+  const el = h(`<div class="card q">
+    <div class="ct"><span>QUESTION</span><span class="grow"></span><span>the agent is waiting</span></div>
+    <div class="cb"><div>How strong should the center glow be?</div>
+    <div class="row"><button>subtle</button><button>medium</button><button>blown out</button><button onclick="showVariants(this)">show me options</button></div>
+    <input placeholder="or type an answer…"></div></div>`);
+  el.querySelectorAll('.row button:not(:last-child)').forEach((b) => b.onclick = () => answered(el, b.textContent));
+  return el;
+}
+function answered(card, what) {
+  card.querySelector('.cb').innerHTML = `<div>How strong should the center glow be?</div><div><b>You:</b> ${what}</div>`;
+  card.querySelector('.ct span:last-child').textContent = 'answered';
+  const log = document.getElementById('log');
+  log.append(h('<div class="working"><span class="dot"></span>working… <button style="margin-left:6px" onclick="this.parentElement.remove()">stop</button></div>'));
+  log.scrollTop = 1e9;
+}
+function showVariants(btn) {
+  const card = btn.closest('.card');
+  answered(card, 'show me options');
+  const log = document.getElementById('log');
+  log.lastElementChild.remove();
+  const opts = [
+    { speed: .24, ring: -6, spread: .6, phase: 1, arms: 2 },
+    { speed: .24, ring: -10, spread: .4, phase: 1.6, arms: 2 },
+    { speed: .24, ring: -14, spread: .2, phase: 2.2, arms: 3 },
+    { speed: .24, ring: -4, spread: 1.2, phase: .4, arms: 2 },
+  ];
+  const v = h(`<div class="card var"><div class="ct"><span>VARIANTS</span><span class="grow"></span><span>pick one, or tell it what to change</span></div>
+    <div class="cb"><div class="variants">${opts.map((_, i) => `<div class="variant"><canvas width="140" height="80"></canvas><span>${'ABCD'[i]}</span></div>`).join('')}</div>
+    <div class="row"><input placeholder="e.g. more like B but slower" style="flex:1"><button>send</button></div></div></div>`);
+  v.querySelectorAll('.variant').forEach((el, i) => {
+    addPainter(el.querySelector('canvas'), opts[i]);
+    el.onclick = () => { v.querySelectorAll('.variant').forEach((x) => x.classList.remove('picked')); el.classList.add('picked'); stageOpts = opts[i]; };
+  });
+  log.append(v); log.scrollTop = 1e9;
+}
+
+function composer(shader) {
+  return h(`<div class="composer">
+    <div class="attach"><span class="chip">📄 ${shader}<b title="don't attach">×</b></span><span class="chip">🖼 stage<b>×</b></span></div>
+    <textarea placeholder="Ask the agent… (Enter to send, Shift+Enter for a new line)"></textarea>
+    <div class="row"><button title="attach a screenshot of the stage">＋ screenshot</button><button title="attach the editor selection">＋ selection</button><span class="grow"></span><button class="primary" onclick="send(this)">send</button></div>
+  </div>`);
+}
+function send(btn) {
+  const ta = btn.closest('.composer').querySelector('textarea');
+  if (!ta.value.trim()) return;
+  const log = document.getElementById('log');
+  log.append(h(`<div class="msg user"></div>`)); log.lastElementChild.textContent = ta.value;
+  ta.value = '';
+  log.append(h('<div class="working"><span class="dot"></span>thinking… <button style="margin-left:6px" onclick="this.parentElement.remove()">stop</button></div>'));
+  log.scrollTop = 1e9;
+}
+
+// ---- global chat ----------------------------------------------------------------------------------
+function globalChat() {
+  agentStatus.textContent = 'agent: ChatGPT · idle';
+  const log = h('<div class="log" id="log"></div>');
+  panel.append(chatHead('global'), log, composer('all my work'));
+  log.append(
+    h('<div class="msg user">what was I working on this week?</div>'),
+    h('<div class="tool">▸ conversations.list · workspace.recent</div>'),
+    h(`<div class="card"><div class="ct"><span>YOUR WORK</span><span class="grow"></span><span>3 shaders</span></div><div class="cb">
+      <div class="row"><b>hue-swirl.fs</b><span class="chip ok">compiles</span><span class="muted">vortex + center glow, waiting on your glow choice</span><span class="grow"></span><button onclick="render('chat')">open →</button></div>
+      <div class="row"><b>plasma-grid (fork)</b><span class="chip bad">broken</span><span class="muted">unapplied edits since Tue</span><span class="grow"></span><button>open →</button></div>
+      <div class="row"><b>scratch</b><span class="chip">empty</span><span class="grow"></span><button>open →</button></div>
+    </div></div>`),
+    h('<div class="msg agent">hue-swirl is closest to done: it\'s waiting on how strong the glow should be. plasma-grid has edits that don\'t compile yet. Want me to note a to-do for either?</div>'),
+    h('<div class="msg user">yes, remind me to publish hue-swirl when the glow is right</div>'),
+    h(`<div class="card"><div class="ct"><span>TO-DO ADDED</span></div><div class="cb"><div>☐ publish hue-swirl.fs once the glow is right</div></div></div>`),
+  );
+}
+
+// ---- layout ---------------------------------------------------------------------------------------
+function toggle() { body.classList.toggle('closed'); document.querySelector('.pop.win')?.remove(); }
+document.getElementById('agentBtn').onclick = () => { if (body.classList.contains('closed')) { body.classList.remove('closed'); } else toggle(); };
+addEventListener('keydown', (e) => { if (e.ctrlKey && e.key.toLowerCase() === 'j') { e.preventDefault(); document.getElementById('agentBtn').click(); } });
+const docks = ['right', 'left', 'bottom', 'window'];
+function setDock(d) {
+  document.getElementById('dock').value = d;
+  document.querySelector('.pop.win')?.remove();
+  body.className = 'body dock-' + (d === 'window' ? 'right closed' : d);
+  if (d === 'window') {
+    const win = h('<div class="pop win"><div class="wt"><span>glslop studio · agent</span><span style="cursor:pointer" onclick="setDock(\'right\')" title="dock back">⇲ dock</span></div></div>');
+    win.append(panel); panel.style.height = 'calc(100% - 22px)';
+    document.body.append(win);
+  } else { document.getElementById('splitter').after(panel); panel.style.height = ''; }
+}
+function cycleDock() { setDock(docks[(docks.indexOf(document.getElementById('dock').value) + 1) % docks.length]); }
+document.getElementById('dock').onchange = (e) => setDock(e.target.value);
+document.getElementById('jump').onchange = (e) => render(e.target.value);
+// drag to resize
+document.getElementById('splitter').onpointerdown = (e) => {
+  const sp = e.target; sp.setPointerCapture(e.pointerId);
+  const r = body.getBoundingClientRect();
+  sp.onpointermove = (m) => {
+    if (body.classList.contains('dock-bottom')) body.style.setProperty('--h', Math.max(160, r.bottom - m.clientY) + 'px');
+    else if (body.classList.contains('dock-left')) body.style.setProperty('--w', Math.max(280, m.clientX - r.left) + 'px');
+    else body.style.setProperty('--w', Math.max(280, r.right - m.clientX) + 'px');
+  };
+  sp.onpointerup = () => { sp.onpointermove = null; };
+};
+addEventListener('hashchange', () => render(location.hash.slice(1) || 'chat'));
+render(location.hash.slice(1) || 'chat');
+</script>
+</body>
+</html>

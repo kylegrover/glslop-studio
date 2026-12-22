@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Studio } from '../studio/api';
+  import { joinPath } from '../studio/host';
+  import { agentPrompt } from '../studio/connect';
+  import type { Feedback, FeedbackMode, Report } from '../core/feedback';
   import { updateChannel } from '../core/updates';
   let { studio }: { studio: Studio } = $props();
 
@@ -48,9 +51,51 @@
     studio.call('gpu.env').then((e) => (env = e));
     refreshStats();
     refreshMods();
-    const offs = [studio.events.on('mods:changed', refreshMods), studio.events.on('tools:changed', refreshMods)];
+    const offs = [studio.events.on('mods:changed', refreshMods), studio.events.on('tools:changed', refreshMods), studio.events.on('feedback:changed', refreshFeedback)];
+    refreshFeedback();
     return () => offs.forEach((o) => o());
   });
+
+  // connect your agent: the limited /mcp endpoint and its own token (docs/AGENT-API.md)
+  const mcpUrl = boot.bridgeUrl ? `${boot.bridgeUrl}/mcp` : null;
+  const tokenFile = joinPath(boot.paths.config, 'mcp-token');
+  let mcpMsg = $state<string | null>(null);
+  const AGENTS: Record<string, (auth: string) => string> = {
+    'Claude Code': (auth) => `claude mcp add --transport http --scope user glslop-studio ${mcpUrl} --header "Authorization: ${auth}"`,
+    Codex: (auth) => `[mcp_servers.glslop-studio]\nurl = "${mcpUrl}"\nhttp_headers = { Authorization = "${auth}" }\n`,
+    'another agent': (auth) => JSON.stringify({ mcpServers: { 'glslop-studio': { type: 'http', url: mcpUrl, headers: { Authorization: auth } } } }, null, 2),
+  };
+  const COPIED: Record<string, string> = {
+    'Claude Code': 'Copied. Run it in a terminal, then start a new Claude Code session.',
+    Codex: 'Copied. Paste it at the end of ~/.codex/config.toml, then start a new Codex session.',
+    'another agent': 'Copied. Paste it into your agent\'s MCP settings (names vary a little between agents).',
+  };
+  async function copyFor(agent: string) {
+    try {
+      const token = (await studio.host.readText(tokenFile)).trim();
+      await navigator.clipboard.writeText(AGENTS[agent](`Bearer ${token}`));
+      mcpMsg = COPIED[agent];
+    } catch (e) { mcpMsg = `couldn't copy: ${(e as Error)?.message ?? e}`; }
+  }
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(agentPrompt(mcpUrl!, tokenFile));
+      mcpMsg = 'Copied. Paste it as a message to your agent. It may ask before running commands.';
+    } catch (e) { mcpMsg = `couldn't copy: ${(e as Error)?.message ?? e}`; }
+  }
+
+  // agent feedback (core/feedback.ts)
+  let fbMode = $state<FeedbackMode | null>(null);
+  let fbReports = $state<Report[]>([]);
+  function refreshFeedback() { const f = studio.state.feedback as Feedback | undefined; fbMode = f?.mode ?? null; fbReports = f ? f.reports.map((r) => ({ ...r })) : []; }
+
+  async function resetToken() {
+    try {
+      await studio.host.writeText(tokenFile, crypto.randomUUID().replace(/-/g, ''));
+      studio.events.emit('mcp:reset');
+      mcpMsg = 'All agents are disconnected. Copy the setup again for the ones you want back.';
+    } catch (e) { mcpMsg = `couldn't reset: ${(e as Error)?.message ?? e}`; }
+  }
 
   async function applyBackend() {
     studio.settings.angleBackend = backend;
@@ -168,9 +213,37 @@
     {/each}
   </tbody></table>
 
-  <h2>agent bridge</h2>
+  <h2>connect your agent</h2>
+  {#if mcpUrl}
+    <p class="muted">Let Claude Code, Codex or another MCP agent work on shaders with you while the studio is open. It can search
+      shaders, edit the open one (you can undo it), see the picture and read compile errors. Through this connection it
+      can't touch your files, publish, or replace edits you haven't applied.</p>
+    <p>The quick way, for an agent that can run commands (Claude Code, the Code tab in the Claude app, Codex):</p>
+    <div class="row"><button class="primary" onclick={copyPrompt}>copy instructions for your agent</button> <span class="muted">then paste them as a message. Nothing to install.</span></div>
+    <p>Or connect it as an MCP server, so it's there in every session:</p>
+    <div class="row">
+      {#each Object.keys(AGENTS) as agent}<button onclick={() => copyFor(agent)}>copy setup for {agent}</button>{/each}
+      <button onclick={resetToken} title="makes a new token, so every connected agent has to be set up again">disconnect all</button>
+    </div>
+    {#if mcpMsg}<p class="mcp-msg">{mcpMsg}</p>{/if}
+    <p class="muted">Address: <code>{mcpUrl}</code>. The MCP setup contains a private token, so don't share it.</p>
+  {:else}<p class="muted">Not available in browser mode.</p>{/if}
+
+  {#if fbMode}
+    <h2>agent feedback</h2>
+    <p class="muted">When the studio gets in your agent's way, the agent can write a short report for the developers. It goes to
+      glslop.com with the studio's version and your OS, without your name or account.</p>
+    <div class="row"><label>reports: <select value={fbMode} onchange={(e) => studio.state.feedback.setMode(e.currentTarget.value)}>
+      <option value="ask">ask me each time</option><option value="always">always send</option><option value="never">never</option>
+    </select></label></div>
+    {#if fbReports.length}<details><summary>reports so far ({fbReports.length})</summary>
+      {#each fbReports as r (r.id)}<p><b>{r.status}</b> {new Date(r.at).toLocaleString()}{r.error ? `: ${r.error}` : ''}</p><pre class="env report">{r.text}</pre>{/each}
+    </details>{/if}
+  {/if}
+
+  <h2>agent bridge (full control)</h2>
   {#if boot.bridgeUrl}
-    <p>Listening on <code>{boot.bridgeUrl}</code>. Token + URL are in <code>{boot.paths.bridgeFile}</code>. See docs/AGENT-API.md, or run
+    <p>For scripts and for agents that change the studio itself. Listening on <code>{boot.bridgeUrl}</code>. Token + URL are in <code>{boot.paths.bridgeFile}</code>. See docs/AGENT-API.md, or run
       <code>node bin/glslop-studio-mcp.mjs</code> as an MCP server.</p>
   {:else}<p class="muted">Not available in browser mode.</p>{/if}
 
@@ -203,6 +276,8 @@
   table { border-collapse: collapse; font-size: 12px; }
   td { border: 1px solid var(--line); padding: 2px 8px; }
   .err { color: var(--warn); font-size: 11px; white-space: pre-wrap; margin: 0; }
+  .report { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .primary { background: var(--slime); font-weight: bold; }
   .tools { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
   .tool { border: 1px solid var(--line); padding: 1px 6px; background: var(--paper); }
   .tool.hidden { opacity: 0.5; }

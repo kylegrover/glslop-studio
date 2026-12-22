@@ -6,6 +6,7 @@
   import type { Studio, View } from '../studio/api';
   import { transitionViews } from './motion';
   import TitleBar from './TitleBar.svelte';
+  import FeedbackCard from './FeedbackCard.svelte';
 
   let { studio }: { studio: Studio } = $props();
   // svelte-ignore state_referenced_locally
@@ -30,11 +31,36 @@
     catch { /* shown as a toast by tool:error */ }
     finally { if (mine === signInSeq) signingIn = false; }
   }
+  // The agent panel: the view with id "agent", beside the page instead of replacing it.
+  const DOCKS = ['right', 'bottom', 'left'];
+  let hasAgent = $state(false);
+  let panel = $state<{ open: boolean; dock: string; width: number; height: number }>({ open: false, dock: 'right', width: 380, height: 320, ...studio.settings.agentPanel });
+  let narrow = $state(false);
+  let bodyEl: HTMLElement;
+  function savePanel(p: Partial<typeof panel>) {
+    panel = { ...panel, ...p };
+    const { open, dock, width, height } = panel;
+    studio.settings.agentPanel = { ...studio.settings.agentPanel, open, dock, width, height };
+    void studio.saveSettings();
+  }
+  const agentView = (el: HTMLElement) => { const off = studio.views.get('agent')?.mount(el, studio, {}); return { destroy: () => off?.() }; };
+  function drag(e: PointerEvent) {
+    const bar = e.currentTarget as HTMLElement;
+    bar.setPointerCapture(e.pointerId);
+    const box = bodyEl.getBoundingClientRect();
+    const fit = (px: number, room: number) => Math.round(Math.max(240, Math.min(px, room - 300)));
+    const move = (m: PointerEvent) => {
+      if (panel.dock === 'bottom') panel.height = fit(box.bottom - m.clientY, box.height + 100);
+      else panel.width = fit(panel.dock === 'left' ? m.clientX - box.left : box.right - m.clientX, box.width);
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('lostpointercapture', () => { bar.removeEventListener('pointermove', move); savePanel({}); }, { once: true });
+  }
   let slot: HTMLElement;
   let cleanup: (() => void) | void;
   let seq = 0;
 
-  const refresh = () => { views = studio.views.list().filter((v) => !v.hidden).sort((a, b) => (a.order ?? 50) - (b.order ?? 50)); };
+  const refresh = () => { hasAgent = !!studio.views.get('agent'); views = studio.views.list().filter((v) => !v.hidden).sort((a, b) => (a.order ?? 50) - (b.order ?? 50)); };
 
   function mount(id: string, p: Record<string, unknown> = {}, push = true) {
     const v = studio.views.get(id);
@@ -66,7 +92,9 @@
     refresh();
     const offs = [
       studio.events.on('views:changed', ({ key }) => { refresh(); if (key === active) mount(active, params, false); }),
-      studio.events.on('view:open', ({ id, params }) => mount(id, params)),
+      studio.events.on('view:open', ({ id, params }) => { if (id === 'agent') savePanel({ open: true }); else mount(id, params); }),
+      studio.events.on('agent:toggle', () => savePanel({ open: !panel.open })),
+      studio.events.on('agent:dock', () => savePanel({ dock: DOCKS[(DOCKS.indexOf(panel.dock) + 1) % DOCKS.length] })),
       studio.events.on('toast', ({ msg, kind }) => {
         const id = ++seq; toasts = [...toasts, { id, msg, kind }];
         setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), kind === 'error' ? 8000 : 3500);
@@ -77,6 +105,8 @@
       studio.events.on('tool:after', () => (progress = '')),
       studio.events.on('tool:error', ({ name, error, caller }) => { progress = ''; if (caller === 'ui' && !/a newer one was started/.test(error)) studio.toast(`${name}: ${error}`, 'error'); }),
     ];
+    const ro = new ResizeObserver(() => (narrow = slot.clientWidth < 1100));
+    ro.observe(slot);
     const onKey = (e: KeyboardEvent) => {
       if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !(e.target as HTMLElement).closest('input,textarea,select,[contenteditable]'))) { e.preventDefault(); back(); return; }
       const combo = [e.ctrlKey || e.metaKey ? 'Ctrl' : '', e.shiftKey ? 'Shift' : '', e.altKey ? 'Alt' : '', e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
@@ -97,7 +127,7 @@
       if (search) { search.focus(); search.select(); }
       studio.events.emit('app:reopened', {});
     }).then((off) => (offReopen = off));
-    return () => { offReopen?.(); offs.forEach((o) => o()); window.removeEventListener('keydown', onKey); window.removeEventListener('mouseup', onMouse); };
+    return () => { ro.disconnect(); offReopen?.(); offs.forEach((o) => o()); window.removeEventListener('keydown', onKey); window.removeEventListener('mouseup', onMouse); };
   });
 </script>
 
@@ -114,6 +144,7 @@
         {#each views as v (v.id)}
           <button class:on={active === v.id} onclick={() => mount(v.id)}>{v.title}</button>
         {/each}
+        {#if hasAgent}<button class="agent" class:on={panel.open} onclick={() => savePanel({ open: !panel.open })} title="work on the open shader with an agent (Ctrl+J)">agent</button>{/if}
         {#if update}<button class="upd" title={update.notes ?? ''} onclick={() => studio.call('app.checkUpdate', { install: true }, { caller: 'ui' })}>⬆ update {update.version}</button>{/if}
         {#if studio.host.kind === 'tauri'}
           {#if account.signedIn}<button class="acct" title="signed in to glslop" onclick={() => studio.host.open(`${studio.state.corpus?.base ?? 'https://glslop.com'}/u/${account.handle}`)}>@{account.handle}</button>
@@ -122,13 +153,21 @@
       </nav>
     </div>
   </header>
-  <main bind:this={slot}></main>
+  <div class="body {panel.dock}" bind:this={bodyEl}>
+    <main bind:this={slot} data-narrow={narrow || undefined}></main>
+    {#if hasAgent && panel.open}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="splitter" onpointerdown={drag}></div>
+      <aside use:agentView style={panel.dock === 'bottom' ? `height:${panel.height}px` : `width:${panel.width}px`}></aside>
+    {/if}
+  </div>
   <footer class="statusbar">
     <span class="cc0">CONTENT = CC0</span>
     <span title={studio.host.boot.browserArgs}>{studio.host.kind === 'tauri' ? '' : 'browser · '}gpu: {studio.host.boot.angleBackend}</span>
     {#if studio.host.boot.bridgeUrl}<span>agent bridge {studio.host.boot.bridgeUrl.replace('http://', '')}</span>{/if}
     {#if progress}<span class="progress">{progress}</span>{/if}
   </footer>
+  <FeedbackCard {studio} />
   <div class="toasts">{#each toasts as t (t.id)}<div class="toast {t.kind}">{t.msg}</div>{/each}</div>
 </div>
 
@@ -148,7 +187,13 @@
   nav.main button.on { background: var(--magenta); color: #fff; border-color: var(--magenta); }
   nav.main button.upd { background: var(--slime); border-color: var(--slime); }
   nav.main button.acct { background: #000; color: var(--slime); border-color: #000; }
-  main { overflow: hidden; position: relative; }
+  .body { display: flex; min-height: 0; min-width: 0; }
+  .body.left { flex-direction: row-reverse; } .body.bottom { flex-direction: column; }
+  aside { flex: none; max-width: 70%; min-width: 0; min-height: 0; overflow: hidden; }
+  .bottom aside { max-width: none; max-height: 70%; }
+  .splitter { flex: none; width: 5px; background: var(--line); cursor: col-resize; touch-action: none; }
+  .bottom .splitter { width: auto; height: 5px; cursor: row-resize; }
+  main { flex: 1; min-width: 0; min-height: 0; overflow: hidden; position: relative; }
   main :global(.view-root) { height: 100%; overflow: auto; }
   .statusbar { display: flex; gap: 16px; align-items: center; padding: 3px 14px; font-size: 11px; border-top: 2px solid var(--line); background: var(--paper); }
   .cc0 { font-weight: bold; }
