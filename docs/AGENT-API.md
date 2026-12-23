@@ -101,6 +101,7 @@ node bin/studio.mjs mods.eval @script.js     # a .js file is sent as {code}
 | `bench.corpus` / `bench.summary` / `bench.stop` | Corpus compile times on this backend vs the D3D11 reference |
 | `viewer.open` (id → detail page, isf/path → editor) / `viewer.setSource` / `viewer.undo` / `viewer.setInputs` / `viewer.state` / `viewer.getSource` / `viewer.snapshot` | Work in front of the human: hot-reload what they are watching, and read their edits and slider values |
 | `ui.toast` / `ui.openView` | Talk to the human, or switch views |
+| `publish` | Ask the human to publish a shader. Full bridge only, not the `/mcp` endpoint |
 | `feedback.send` | Report a problem with the studio to its developers. The human approves the text first |
 | `mods.list` / `mods.write` / `mods.reload` / `mods.disable` / `mods.enable` / `mods.eval` | Change the studio itself |
 
@@ -123,7 +124,7 @@ restart. Read docs/MODDING.md first.
 - Report compile times together with their backend. Vulkan/Metal times say nothing about what a Windows
   Chrome visitor pays (D3D11/FXC), so run `advise` before publishing.
 - Test a performance theory with one measurement before acting on it.
-- Publishing to glslop.com stays with the human. The studio has no publish tool by default.
+- Publishing to glslop.com stays with the human: `publish` only opens a window where they approve it.
 
 ## Testing the app from an agent
 

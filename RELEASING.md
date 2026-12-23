@@ -33,7 +33,25 @@ Before a stable release: tag a beta, update an installed copy to it on Windows, 
 run `npm run test:app` on each (and `npm run test:publish` on Windows, which needs a local glslop dev
 server; see its header). 0.1.1 took three betas this way; each found something real.
 
-Unsigned builds:
+## Signing the Mac app (planned)
+
+Kyle plans to get an Apple Developer ID. Then:
+
+1. Enroll in the Apple Developer Program ($99 a year).
+2. Create a **Developer ID Application** certificate and export it with its key as a `.p12`. Back it up like
+   the updater key.
+3. Create an App Store Connect API key for notarization.
+4. Add them as GitHub secrets, and pass them to the build step in `release.yml` as the variables Tauri reads:
+   `APPLE_CERTIFICATE` (the `.p12` in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
+   `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_PATH` (the `.p8` key, written to a file first).
+   `signingIdentity` in `tauri.conf.json` is `-` (ad-hoc) today.
+5. Release a beta and check on a Mac: a downloaded copy opens without "Open Anyway"; an unsigned copy
+   updates to it; the glslop sign-in survives (the keychain may ask, because the app's signature changed);
+   the agent panel still starts Claude Code and Codex.
+6. Remove the "Open Anyway" steps from here and from glslop.com/studio.
+
+## Until then: unsigned builds
+
 - **macOS:** the first launch needs System Settings → Privacy & Security → "Open Anyway". Or run
   `xattr -dr com.apple.quarantine "/Applications/glslop studio.app"`.
 - **Windows:** SmartScreen shows "More info → Run anyway".

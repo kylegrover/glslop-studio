@@ -1,7 +1,7 @@
 # Agent panel
 
-Status (2026-12-22): on main. Claude Code is in 0.2.0-beta.1; Codex comes in the next beta.
-**Decided** marks Kyle's decisions.
+In the 0.2.0 betas, with Claude Code and Codex. What's left before it's stable, and ideas for later, are in
+the [roadmap](../../ROADMAP.md). **Decided** marks Kyle's decisions.
 
 An optional panel beside the shader. The user asks for a change; the agent edits the open shader, reads
 the errors, looks at the picture and asks when it's a matter of taste. It runs the Claude Code
@@ -77,23 +77,23 @@ happens in the browser; Codex runs it and keeps the login (OS keychain if there 
 - The diff on a change card is one block from the first to the last changed line, not a real diff.
 - The panel can't attach images or an editor selection.
 
-## Before release
+## Anthropic's terms
 
-1. **Anthropic's Commercial Terms.** Their legal page requires agreeing to them for products that run
-   Claude Code. The panel is built to meet its listed conditions: the binary is unmodified, every sign-in
-   method stays available, users pay Anthropic directly, and "Claude Code" isn't in the feature's name.
-   Kyle agreed to the terms on 2026-12-22. Signed in with a plan, `claude -p` draws from the plan's limits;
-   Anthropic paused a change to that in June 2026 and may bring it back, so don't advertise plan usage.
-2. **Mac.** The panel hasn't been run there, including finding either engine and the sign-in terminal.
-3. **A real sign-in.** Both buttons (Claude plan, API billing) were checked with a stand-in for Claude Code
-   on Windows, and the first one on Linux. ChatGPT sign-in was started and cancelled, never completed.
-4. **Codex with a real model in the panel.** The panel was tested on Windows with the real Codex program and a
-   stand-in model. A real model used a stand-in studio tool and saw its picture, outside the panel.
+Their legal page requires agreeing to the Commercial Terms for products that run Claude Code; Kyle did on
+2026-12-22. The panel is built to meet its conditions, so keep these:
 
-## Next
+- The program is the user's own, unmodified.
+- Every sign-in method stays available, and the studio never handles a Claude login.
+- Users pay Anthropic directly.
+- "Claude Code" isn't in the feature's name.
 
-**After people have used it:** variants side by side, a global conversation for keeping track of work,
-a pop-out window, API keys (**decided:** a file at first, the OS keychain later).
+Signed in with a plan, `claude -p` draws from the plan's limits. Anthropic paused a change to that in June 2026
+and may bring it back, so don't advertise plan usage.
+
+## Decided for later
+
+One conversation that isn't tied to a shader may come, as an option. API keys go in a file at first and the OS
+keychain later.
 
 ## Not chosen
 

@@ -27,7 +27,7 @@ npm run app:build    # installers
 npm run check                    # typecheck + unit tests (tests/*.test.ts)
 cd src-tauri && cargo test       # Rust unit tests
 npx tauri build --no-bundle      # then, against that build:
-npm run test:app                 # ~70 checks on a hidden, isolated copy (editing, autosave, updates, permissions)
+npm run test:app                 # 80+ checks on a hidden, isolated copy (editing, autosave, updates, permissions)
 npm run test:publish             # sign-in + the real publish window, against a local glslop dev server
 ```
 
@@ -89,8 +89,8 @@ The studio is built to be fast for you and nearly free for glslop.com:
 
 - **Sync:** the slim public list (3 requests), plus source **once** per new shader. Shader source is
   immutable, so it is never re-downloaded. The first run fetches everything in one bulk export page
-  (about 1.1 MB). Syncs are throttled to one every 15 minutes, and a warm launch makes **zero**
-  requests.
+  (about 1.1 MB). It syncs on every launch, and when you press F5 or "sync" on the browse page. Coming back
+  to a studio that was left open syncs at most every 15 minutes. There is no polling.
 - **Visibility matches the site:** browse shows what glslop.com's public list shows. Superseded
   versions are kept unlisted, for lineage. Anything moderated away upstream is deleted locally,
   thumbnail included.
