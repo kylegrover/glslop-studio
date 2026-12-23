@@ -12,7 +12,8 @@ on:
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow name keeps a release dry run on main from cancelling main's own CI.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -1,0 +1,34 @@
+# What a release build needs. release.yml and build-cache.yml share it, because a cached build is only
+# reused when both are set up the same way.
+name: setup build
+description: Node, Rust, system packages and the cache of compiled dependencies
+inputs:
+  save-cache:
+    description: Save the compiled dependencies (only build-cache.yml does, on main)
+    default: 'false'
+outputs:
+  cache-hit:
+    description: "'true' when the cache matches these exact dependencies and this Rust version"
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with: { node-version: 22, cache: npm }
+    - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      with:
+        targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+    - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      id: cache
+      with:
+        workspaces: './src-tauri -> target'
+        shared-key: release
+        save-if: ${{ inputs.save-cache }}
+    - name: linux deps
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libsecret-1-dev
+    - run: npm ci
+      shell: bash

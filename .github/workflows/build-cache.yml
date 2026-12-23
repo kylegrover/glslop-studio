@@ -1,0 +1,45 @@
+# Compiles the Rust dependencies on main, so releases don't have to. GitHub doesn't let one tag use
+# another tag's cache, but every tag can use main's.
+#
+# The schedule keeps the cache alive (GitHub deletes caches unused for 7 days) and rebuilds it after a
+# new Rust version. When nothing changed, a run only restores the cache and stops.
+name: build cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+      - .github/actions/setup-build/**
+      - .github/workflows/build-cache.yml
+  schedule:
+    - cron: '17 9 */3 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: build-cache-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # same runners and targets as release.yml
+          - platform: windows-latest
+            args: ''
+          - platform: macos-15-intel
+            args: '--target universal-apple-darwin'
+          - platform: ubuntu-22.04
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-build
+        id: setup
+        with: { save-cache: 'true' }
+      - if: steps.setup.outputs.cache-hit != 'true'
+        run: npx tauri build --no-bundle ${{ matrix.args }}

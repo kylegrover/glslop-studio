@@ -4,8 +4,9 @@
 2. `git tag vX.Y.Z && git push --tags`. A tag with a hyphen (`v0.2.0-beta.1`) is published as a
    prerelease.
 3. The `release` workflow first runs the full CI (`ci.yml`: web checks, Rust lint/tests, audits), then
-   builds Windows (NSIS), macOS (universal, ad-hoc signed) and Linux (AppImage/deb/rpm). It uploads
-   them to a **draft** GitHub Release along with signed updater artifacts and `latest.json`.
+   creates a **draft** GitHub Release and builds Windows (NSIS), macOS (universal, ad-hoc signed) and
+   Linux (AppImage/deb/rpm) into it, with signed updater artifacts. `latest.json` is written last, and only
+   if every file is there.
 4. Check the draft (12 files; every platform in `latest.json` signed), then publish it. For a stable
    release, set the notes on both the release and `latest.json` (the update prompt shows the latter):
    edit the downloaded `latest.json`'s `notes` and re-upload it with `gh release upload --clobber`. Installed apps pick it up at their next launch, or within a few
@@ -13,6 +14,10 @@
    glslop.com redirects to `latest.json` in the newest release on the app's channel (it caches GitHub's
    answer for 10 minutes). If glslop.com is down, the app falls back to GitHub's own "latest" release,
    which skips prereleases. The download page `https://glslop.com/studio` reads the same release list.
+
+To test the workflow without releasing, run it by hand (`gh workflow run release.yml`): it does the same
+steps and deletes its draft at the end. The `build cache` workflow compiles the Rust dependencies on main so
+releases can reuse them; right after a dependency change, let it finish before tagging.
 
 Channels: a normal release goes to everyone. A prerelease only goes to copies on the beta channel:
 those with "beta updates" on in Settings (`betaUpdates` in settings.json), and copies that are

@@ -1,5 +1,10 @@
-# Tag vX.Y.Z -> build Windows/macOS/Linux installers, sign updater artifacts, publish a GitHub Release
-# with latest.json. Installed apps poll https://glslop.com/studio/latest.json (redirected here).
+# Tag vX.Y.Z -> build Windows/macOS/Linux installers, sign updater artifacts, and put them in a draft
+# GitHub Release with latest.json. Installed apps poll https://glslop.com/studio/latest.json (redirected here).
+#
+# One job creates the draft before the builds and one writes latest.json after them. When each build did
+# both for itself, two that finished together made two half releases (0.2.0-beta.5).
+#
+# Started by hand (workflow_dispatch) it is a dry run: the same steps, and the draft is deleted at the end.
 #
 # Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (updater signature; required).
 # Later, optional: APPLE_CERTIFICATE / APPLE_ID / APPLE_TEAM_ID ... for notarization, Windows signing.
@@ -13,15 +18,55 @@ on:
 permissions:
   contents: read
 
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('dry-run-{0}', github.run_id) }}
+  NOTES: Download for your OS below, or from https://glslop.com/studio. Installed copies update themselves.
+
 jobs:
-  build:
+  # The full CI (web + Rust + audits), not a subset.
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
     needs: check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
     permissions:
-      contents: write # create the draft release and upload installers
+      contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG doesn't match version $version in package.json"; exit 1
+          fi
+          # A re-run continues with the draft it already made.
+          found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t) | "\(.id) \(.draft)"')
+          if [ -z "$found" ]; then
+            pre=false; [[ "$TAG" == *-* ]] && pre=true
+            id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="glslop studio $TAG" -f body="$NOTES" -F draft=true -F prerelease=$pre --jq .id)
+          elif [[ "$found" =~ ^([0-9]+)\ true$ ]]; then
+            id=${BASH_REMATCH[1]}
+          else
+            echo "::error::$TAG is already published, or has more than one release: $found"; exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    permissions:
+      contents: write # upload installers to the draft
     strategy:
       fail-fast: false
       matrix:
-        include:
+        include: # build-cache.yml has the same runners and targets
           - platform: windows-latest
             args: '--bundles nsis' # MSI rejects prerelease versions like 0.1.0-beta.1
           # Intel on purpose: GitHub kept running out of arm64 Macs (2026-12). The build is universal either way.
@@ -32,33 +77,51 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: './src-tauri -> target' }
-      - name: linux deps
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libsecret-1-dev
-      - run: npm ci
+      - uses: ./.github/actions/setup-build
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'glslop studio ${{ github.ref_name }}'
-          releaseBody: 'Download for your OS below, or from https://glslop.com/studio. Installed copies update themselves.'
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          includeUpdaterJson: true
+          releaseId: ${{ needs.draft.outputs.id }}
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
 
-  # The full CI (web + Rust + audits), not a subset.
-  check:
-    uses: ./.github/workflows/ci.yml
+  latest-json:
+    needs: [draft, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: repos/${{ github.repository }}/releases/${{ needs.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          assets=$(gh api "$RELEASE/assets?per_page=100")
+          mkdir files
+          while read -r id name; do
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" < /dev/null > "files/$name"
+          done < <(jq -r '.[] | select(.name != "latest.json") | "\(.id) \(.name)"' <<< "$assets")
+          node .github/scripts/latest-json.mjs files "$GITHUB_REPOSITORY" "$TAG" "$(jq -r .version package.json)" "$NOTES" > latest.json
+          old=$(jq -r '.[] | select(.name == "latest.json") | .id' <<< "$assets")
+          [ -z "$old" ] || gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"
+          gh api --method POST -H 'Content-Type: application/json' "https://uploads.github.com/$RELEASE/assets?name=latest.json" --input latest.json --jq .state
+          gh api "$RELEASE/assets?per_page=100" --jq '.[] | "\(.size) \(.name)"' | tee uploaded.txt
+          [ "$(wc -l < uploaded.txt)" = 12 ]
+          cat latest.json
+
+  dry-run-cleanup:
+    needs: [draft, latest-json]
+    if: always() && github.ref_type != 'tag' && needs.draft.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/${{ needs.draft.outputs.id }}"
