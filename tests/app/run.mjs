@@ -18,7 +18,7 @@ if (!existsSync(exe)) { console.error(`no app binary at ${exe}; build it first (
 
 const HOME = mkdtempSync(join(tmpdir(), 'glslop-studio-test-'));
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ autoSync: false, autoUpdate: false, dailyCount: false, browserProbe: win }));
-const app = spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1', GLSLOP_STUDIO_CLAUDE: join(HOME, 'no-claude-here') }, stdio: 'ignore' });
+const app = spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1', GLSLOP_STUDIO_CLAUDE: join(HOME, 'no-claude-here'), GLSLOP_STUDIO_CODEX: join(HOME, 'no-codex-here') }, stdio: 'ignore' });
 const stop = () => {
   if (win) spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
   else app.kill('SIGKILL');
@@ -268,6 +268,8 @@ try {
   const panelText = () => ev(`return document.querySelector('div.agent')?.textContent ?? null`);
   await ev(`document.querySelector('nav.main button.agent').click(); return 1`);
   check('the agent button opens it, and it says Claude Code is missing', await until(async () => /isn't installed/.test((await panelText()) ?? '')), await panelText());
+  await ev(`[...document.querySelectorAll('.agent .pick button')].find(b => b.textContent === 'Codex').click(); return 1`);
+  check('and the same for Codex', await until(async () => /Codex isn't installed/.test((await panelText()) ?? '')));
   r = await mcpPost({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { path: '/mcp?chat=nope' });
   check('an unknown conversation gets no tools', !!(await r.json()).error);
   await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true })); return 1`);

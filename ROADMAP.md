@@ -21,13 +21,14 @@ Copies on 0.1.0 send no daily count until they update.
 
 ## In progress: agent panel
 
-On the `agent-panel` branch, not released:
+On main, first in 0.2.0-beta.1:
 
-- **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code.
+- **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code. Codex is on
+  the `codex-panel` branch.
 - **Connect your agent:** instructions to paste into any agent, or an MCP setup, with limited tools.
 - **Agent feedback:** agents can report problems with the studio; the human approves each report.
 
-Before a stable release: a run on a Mac. Then Codex in the panel, and maybe an extension for
+Before a stable release: a run on a Mac. Then maybe an extension for
 regular chat in the Claude app. Details: [docs/design/agent-panel.md](docs/design/agent-panel.md).
 
 ## Next: watch three people use it, then decide 0.2

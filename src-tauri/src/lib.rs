@@ -685,7 +685,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            agent::agent_status, agent::agent_start, agent::agent_send, agent::agent_stop, agent::agent_sign_in,
+            agent::agent_status, agent::agent_start, agent::agent_start_codex, agent::agent_send, agent::agent_stop, agent::agent_sign_in,
             boot_info, relaunch, quit, bridge_ready, bridge_reply, confirm_native, probe_start, probe_stop, publish::publish_view, publish::publish_decide,
             auth::auth_sign_in, auth::auth_status, auth::auth_sign_out, auth::glslop_api, auth::glslop_publish, auth::feedback_send, fs_read_text, fs_write_text, fs_write_base64, fs_write_bytes, fs_list, fs_mkdir, fs_remove, fs_exists
         ])

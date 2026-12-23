@@ -84,6 +84,8 @@
     } catch (e) { mcpMsg = `couldn't copy: ${(e as Error)?.message ?? e}`; }
   }
 
+  let codexMsg = $state<string | null>(null);
+
   // agent feedback (core/feedback.ts)
   let fbMode = $state<FeedbackMode | null>(null);
   let fbReports = $state<Report[]>([]);
@@ -239,6 +241,12 @@
     {#if fbReports.length}<details><summary>reports so far ({fbReports.length})</summary>
       {#each fbReports as r (r.id)}<p><b>{r.status}</b> {new Date(r.at).toLocaleString()}{r.error ? `: ${r.error}` : ''}</p><pre class="env report">{r.text}</pre>{/each}
     </details>{/if}
+  {/if}
+
+  {#if studio.state.agent && boot.bridgeUrl}
+    <h2>agent panel</h2>
+    <div class="row"><button onclick={async () => { try { await studio.state.agent.signOutCodex(); codexMsg = 'Signed out.'; } catch (e) { codexMsg = String((e as Error)?.message ?? e); } }}>sign the panel's Codex out</button>
+      <span class="muted">{codexMsg ?? 'The Codex you use elsewhere stays signed in. For Claude Code, run claude auth logout.'}</span></div>
   {/if}
 
   <h2>agent bridge (full control)</h2>
