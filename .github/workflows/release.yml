@@ -24,7 +24,8 @@ jobs:
         include:
           - platform: windows-latest
             args: '--bundles nsis' # MSI rejects prerelease versions like 0.1.0-beta.1
-          - platform: macos-latest
+          # Intel on purpose: GitHub kept running out of arm64 Macs (2026-12). The build is universal either way.
+          - platform: macos-15-intel
             args: '--target universal-apple-darwin'
           - platform: ubuntu-22.04
             args: ''
@@ -35,7 +36,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: './src-tauri -> target' }
       - name: linux deps
