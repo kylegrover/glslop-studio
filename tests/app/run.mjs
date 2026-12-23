@@ -255,6 +255,16 @@ try {
   check('it cannot replace what the human is typing', r?.isError === true && !/force/.test(r.content[0].text) && /human typing/.test(await source()), r?.content?.[0]?.text);
   r = await mcpTool('viewer__open', { isf: V3 });
   check('or open something else over it', r?.isError === true && /human typing/.test(await source()), r?.content?.[0]?.text);
+  const inWindow = (code) => ev(`const d = document.querySelector('dialog'); ${code}`);
+  await ev(`[...document.querySelectorAll('.headrow button')].find(b => b.textContent.trim() === 'use your own agent').click(); return 1`);
+  check('the new page opens "connect your agent"', await until(() => inWindow('return !!d?.open')));
+  check('which says an agent has reached the studio', /reached the studio at/.test(await inWindow('return d.textContent')), await inWindow(`return d.querySelector('.seen')?.textContent`));
+  await ev(`window.__copied = []; navigator.clipboard.writeText = async (t) => { window.__copied.push(t); }; return 1`);
+  await inWindow(`d.querySelectorAll('.ways button').forEach(b => b.click()); return 1`);
+  const copied = await ev('return window.__copied');
+  check('both messages name the endpoint and the token file, not the token', copied.length === 2 && copied.every((t) => t.includes(`${bridge().url}/mcp`) && t.includes('mcp-token') && !t.includes(mcpToken())), copied.map((t) => t.slice(0, 60)).join(' | '));
+  await inWindow(`d.querySelector('.connect-head button').click(); return 1`);
+  check('and it closes', await until(() => inWindow('return !d')));
   const oldToken = mcpToken();
   await call('ui.openView', { id: 'settings' });
   await until(() => ev(`return [...document.querySelectorAll('.settings button')].some(b => b.textContent.trim() === 'disconnect all')`));

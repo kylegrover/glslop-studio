@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Studio } from '../studio/api';
-  import { joinPath } from '../studio/host';
-  import { agentPrompt } from '../studio/connect';
+  import ConnectAgent from './ConnectAgent.svelte';
   import type { Feedback, FeedbackMode, Report } from '../core/feedback';
   import { updateChannel } from '../core/updates';
   let { studio }: { studio: Studio } = $props();
@@ -56,48 +55,12 @@
     return () => offs.forEach((o) => o());
   });
 
-  // connect your agent: the limited /mcp endpoint and its own token (docs/AGENT-API.md)
-  const mcpUrl = boot.bridgeUrl ? `${boot.bridgeUrl}/mcp` : null;
-  const tokenFile = joinPath(boot.paths.config, 'mcp-token');
-  let mcpMsg = $state<string | null>(null);
-  const AGENTS: Record<string, (auth: string) => string> = {
-    'Claude Code': (auth) => `claude mcp add --transport http --scope user glslop-studio ${mcpUrl} --header "Authorization: ${auth}"`,
-    Codex: (auth) => `[mcp_servers.glslop-studio]\nurl = "${mcpUrl}"\nhttp_headers = { Authorization = "${auth}" }\n`,
-    'another agent': (auth) => JSON.stringify({ mcpServers: { 'glslop-studio': { type: 'http', url: mcpUrl, headers: { Authorization: auth } } } }, null, 2),
-  };
-  const COPIED: Record<string, string> = {
-    'Claude Code': 'Copied. Run it in a terminal, then start a new Claude Code session.',
-    Codex: 'Copied. Paste it at the end of ~/.codex/config.toml, then start a new Codex session.',
-    'another agent': 'Copied. Paste it into your agent\'s MCP settings (names vary a little between agents).',
-  };
-  async function copyFor(agent: string) {
-    try {
-      const token = (await studio.host.readText(tokenFile)).trim();
-      await navigator.clipboard.writeText(AGENTS[agent](`Bearer ${token}`));
-      mcpMsg = COPIED[agent];
-    } catch (e) { mcpMsg = `couldn't copy: ${(e as Error)?.message ?? e}`; }
-  }
-  async function copyPrompt() {
-    try {
-      await navigator.clipboard.writeText(agentPrompt(mcpUrl!, tokenFile));
-      mcpMsg = 'Copied. Paste it as a message to your agent. It may ask before running commands.';
-    } catch (e) { mcpMsg = `couldn't copy: ${(e as Error)?.message ?? e}`; }
-  }
-
   let codexMsg = $state<string | null>(null);
 
   // agent feedback (core/feedback.ts)
   let fbMode = $state<FeedbackMode | null>(null);
   let fbReports = $state<Report[]>([]);
   function refreshFeedback() { const f = studio.state.feedback as Feedback | undefined; fbMode = f?.mode ?? null; fbReports = f ? f.reports.map((r) => ({ ...r })) : []; }
-
-  async function resetToken() {
-    try {
-      await studio.host.writeText(tokenFile, crypto.randomUUID().replace(/-/g, ''));
-      studio.events.emit('mcp:reset');
-      mcpMsg = 'All agents are disconnected. Copy the setup again for the ones you want back.';
-    } catch (e) { mcpMsg = `couldn't reset: ${(e as Error)?.message ?? e}`; }
-  }
 
   async function applyBackend() {
     studio.settings.angleBackend = backend;
@@ -216,20 +179,7 @@
   </tbody></table>
 
   <h2>connect your agent</h2>
-  {#if mcpUrl}
-    <p class="muted">Let Claude Code, Codex or another MCP agent work on shaders with you while the studio is open. It can search
-      shaders, edit the open one (you can undo it), see the picture and read compile errors. Through this connection it
-      can't touch your files, publish, or replace edits you haven't applied.</p>
-    <p>The quick way, for an agent that can run commands (Claude Code, the Code tab in the Claude app, Codex):</p>
-    <div class="row"><button class="primary" onclick={copyPrompt}>copy instructions for your agent</button> <span class="muted">then paste them as a message. Nothing to install.</span></div>
-    <p>Or connect it as an MCP server, so it's there in every session:</p>
-    <div class="row">
-      {#each Object.keys(AGENTS) as agent}<button onclick={() => copyFor(agent)}>copy setup for {agent}</button>{/each}
-      <button onclick={resetToken} title="makes a new token, so every connected agent has to be set up again">disconnect all</button>
-    </div>
-    {#if mcpMsg}<p class="mcp-msg">{mcpMsg}</p>{/if}
-    <p class="muted">Address: <code>{mcpUrl}</code>. The MCP setup contains a private token, so don't share it.</p>
-  {:else}<p class="muted">Not available in browser mode.</p>{/if}
+  <ConnectAgent {studio} />
 
   {#if fbMode}
     <h2>agent feedback</h2>

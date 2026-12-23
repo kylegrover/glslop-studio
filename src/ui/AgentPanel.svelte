@@ -71,6 +71,10 @@
   function clear() { if (!confirmClear) { confirmClear = true; setTimeout(() => (confirmClear = false), 3000); return; } confirmClear = false; agent.clear(); }
 </script>
 
+{#snippet own()}
+  {#if studio.host.boot.bridgeUrl}<p class="own">Already talking to an agent in another app? <button class="link" onclick={() => studio.events.emit('agent:connect')}>connect that one instead</button></p>{/if}
+{/snippet}
+
 <div class="agent">
   <header>
     <b>agent</b>
@@ -117,6 +121,7 @@
         <div class="box"><p>{name} is ready{billing ? ` (${billing})` : ''}.</p>
           <div class="row"><button class="go" onclick={accept}>start</button></div></div>
       {/if}
+      {@render own()}
     </div>
   {:else if !chat}
     <div class="setup">
@@ -125,7 +130,7 @@
     </div>
   {:else}
     <div class="log" bind:this={logEl} onscroll={() => { if (logEl) atEnd = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40; }}>
-      {#if !chat.items.length}<p class="muted">What should change? For example: "make it slower and moodier", "why is this broken?", or "add a slider for the glow".</p>{/if}
+      {#if !chat.items.length}<p class="muted">What should change? For example: "make it slower and moodier", "why is this broken?", or "add a slider for the glow".</p>{@render own()}{/if}
       {#each chat.items as item, i (i)}
         {#if item.kind === 'user'}<div class="msg user">{item.text}</div>
         {:else if item.kind === 'agent'}<div class="msg">{#each inline(item.text) as t}{#if t.kind === 'code'}<code>{t.text}</code>{:else if t.kind === 'bold'}<b>{t.text}</b>{:else}{t.text}{/if}{/each}</div>
@@ -183,6 +188,8 @@
   .stop { background: var(--warn); border-color: var(--warn); color: #fff; }
   .setup, .log { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
   .setup h3 { margin: 0 0 8px; } .setup p { margin: 0 0 8px; line-height: 1.45; } .setup ul { margin: 0 0 12px; padding-left: 18px; line-height: 1.5; }
+  .setup .own { margin-top: 12px; } .own { margin: 0; line-height: 1.45; }
+  .link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); text-decoration: underline; }
   .pick { margin-bottom: 8px; } .pick .on { background: #000; color: var(--slime); }
   .box { border: 2px solid var(--line); background: #fff; padding: 8px; }
   .log { display: flex; flex-direction: column; gap: 9px; }

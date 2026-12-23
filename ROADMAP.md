@@ -25,7 +25,7 @@ On main, first in 0.2.0-beta.1:
 
 - **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code or
   Codex (Codex comes after beta.1).
-- **Connect your agent:** instructions to paste into any agent, or an MCP setup, with limited tools.
+- **Connect your agent:** a message to paste into the chat you already have, or one that sets up MCP, with limited tools.
 - **Agent feedback:** agents can report problems with the studio; the human approves each report.
 
 Before a stable release: a run on a Mac. Then maybe an extension for

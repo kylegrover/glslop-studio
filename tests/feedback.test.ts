@@ -5,7 +5,7 @@ import test from 'node:test';
 const { Studio } = await import('../src/studio/api');
 const { handleMcp, mcpTools } = await import('../src/studio/mcp');
 const { default: mod, MAX_REPORT, reportText, scrub } = await import('../src/core/feedback');
-const { agentPrompt } = await import('../src/studio/connect');
+const { agentPrompt, setupPrompt } = await import('../src/studio/connect');
 
 function setup(settings: Record<string, unknown> = {}, invoke = async (_cmd: string, _args: any): Promise<unknown> => null) {
   const studio = new Studio();
@@ -80,4 +80,11 @@ test('it is on the limited endpoint and says where the report came from', async 
 test('the instructions to paste name the token file, not the token', () => {
   const p = agentPrompt('http://127.0.0.1:47615/mcp', '/cfg/mcp-token');
   assert.ok(p.includes('http://127.0.0.1:47615/mcp') && p.includes('/cfg/mcp-token') && p.includes('feedback__send'));
+});
+
+test('the setup message names the endpoint and the token file, and covers an older entry', () => {
+  const p = setupPrompt('http://127.0.0.1:47615/mcp', '/cfg/mcp-token');
+  assert.match(p, /claude mcp add --transport http --scope user glslop-studio http:\/\/127\.0\.0\.1:47615\/mcp/);
+  assert.match(p, /claude mcp remove --scope user glslop-studio/);
+  assert.match(p, /\/cfg\/mcp-token/);
 });
