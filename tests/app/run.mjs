@@ -332,6 +332,33 @@ try {
   check('an uncaught error is recorded once, not five times', n === 1, `count ${n}`);
 
   // ------------------------------------------------------------------------------------------------
+  section('sync (from a stand-in for glslop.com; after errors, because it reloads the window)');
+  const posts = [];
+  const post = (id) => posts.unshift({ id, title: id, tags: [], parents: [], created_at: new Date().toISOString(), isf: V1 });
+  const api = createServer((req, res) => {
+    const id = /^\/api\/v1\/shaders\/(\w+)$/.exec(req.url)?.[1];
+    const body = id ? { shader: posts.find((p) => p.id === id) } : { shaders: posts.map(({ isf, ...slim }) => slim) };
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=30' }).end(JSON.stringify(body));
+  });
+  await new Promise((done) => api.listen(0, '127.0.0.1', done));
+  const onBrowse = (id) => until(() => ev(`return !!document.querySelector('.grid [data-id="${id}"]')`).catch(() => false), 15_000);
+  post('first');
+  await ev(`studio.settings.glslopBase = 'http://127.0.0.1:${api.address().port}'; studio.settings.autoSync = true; await studio.saveSettings(); return 1`);
+  await call('ui.openView', { id: 'browse' });
+  r = await call('corpus.sync', { force: true });
+  check('a sync brings in the list', r.result?.new === 1 && await onBrowse('first'), JSON.stringify(r));
+  post('second');
+  await ev(`window.__sameWindow = true; window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true })); return 1`);
+  check('F5 on browse shows a shader posted a moment ago', await onBrowse('second') && await ev('return window.__sameWindow === true'));
+  post('third');
+  r = await call('corpus.sync', {});
+  check('a tool call without force still waits its turn', r.result?.skipped === true, JSON.stringify(r));
+  await ev('setTimeout(() => location.reload(), 50); return 1');
+  await until(() => ev('return !window.__sameWindow && !!studio.state.corpus').catch(() => false), 20_000);
+  check('starting again syncs, however recent the last sync was', await onBrowse('third'));
+  api.close();
+
+  // ------------------------------------------------------------------------------------------------
   section('quit (last: it ends the app)');
   const hasQuit = await ev(`return studio.commands.list().some(c => c.key === 'Ctrl+Q')`);
   if (process.platform === 'darwin') check('macOS has no Ctrl+Q command (Cmd+Q comes from the system menu)', hasQuit === false);

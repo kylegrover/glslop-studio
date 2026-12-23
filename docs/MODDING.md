@@ -80,16 +80,17 @@ It is also `window.studio`, so devtools (right-click → Inspect in a dev build)
 `studio:ready`, `corpus:removed`, `thumbs:ready`, `thumbs:compiled`, `thumbs:cleared`, `live:compiled`,
 `export:start`, `export:end`, `export:saved`, `browse:filter`, `tools:changed`, `views:changed`, `commands:changed`, `mods:changed`, `settings:changed`,
 `tool:before`, `tool:after`, `tool:error`, `tool:progress`, `view:open`, `view:mounted`,
-`corpus:changed`, `bench:start`, `bench:result`, `bench:end`, `viewer:compiled`, `viewer:open`,
-`render:done`, `toast`.
+`corpus:changed`, `bench:start`, `bench:result`, `bench:end`, `viewer:compiled`, `viewer:changed`, `viewer:weight`,
+`viewer:open`, `render:done`, `account:changed`, `update:available`, `app:reopened`, `toast`.
 
 ## Recipes
 
 - **Replace a view:** `studio.views.add({ id: 'browse', title: 'browse', mount(el) { ... } })`.
 - **Hide a view:** `studio.views.wrap('glsl', v => ({ ...v, hidden: true }))`.
 - **Remove a core feature:** add `"core:bench"` to `settings.json` → `disabledMods`. Core mod ids are
-  `core:corpus`, `core:gl`, `core:thumbs`, `core:live`, `core:bench`, `core:advisor`, `core:views`, `core:agent`, `core:feedback`.
-- **Point at another glslop:** `"glslopBase": "http://127.0.0.1:4399"` in settings.json, then `corpus.fetch`.
+  `core:corpus`, `core:gl`, `core:thumbs`, `core:live`, `core:weight`, `core:bench`, `core:advisor`, `core:views`,
+  `core:account`, `core:updates`, `core:agent`, `core:feedback`.
+- **Point at another glslop:** `"glslopBase": "http://127.0.0.1:4399"` in settings.json, then `corpus.sync` with `{"force": true}`.
 - **Intercept every tool call:** `studio.events.on('tool:before', ...)`, or wrap specific tools.
 - **Add a Svelte view:** mods are plain ES modules loaded at runtime and are not compiled by the app's
   build, so either ship a pre-built bundle, or write views in vanilla DOM / lit / preact-htm from a CDN.

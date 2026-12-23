@@ -5,7 +5,9 @@
 //    ONCE per id and kept on disk. Metadata (title, tags, stats) refreshes from the slim list.
 //  - First run: slim list (3 small pages) + ONE /api/v1/export page for all the source (~1.1 MB brotli).
 //    Later runs: the slim list + one GET per genuinely new shader. Nothing else, no polling.
-//  - Syncs are throttled (settings.syncIntervalMin, default 15) unless forced from the UI or a tool.
+//  - Every launch syncs, and so do F5 and "sync" on browse: people do those to see a new post. Anything else
+//    (coming back to a studio that was left open, a tool call without force) is throttled
+//    (settings.syncIntervalMin, default 15).
 //
 // Visibility mirrors glslop.com browse: the public list is authoritative. Listed = in /api/v1/shaders
 // (which already excludes superseded versions). Superseded versions stay cached, unlisted, for lineage
@@ -77,7 +79,8 @@ const mod: StudioMod = {
     };
 
     async function getJson(path: string) {
-      const r = await fetch(base() + path, { signal: AbortSignal.timeout(30_000) });
+      // no-store: the API lets answers be reused for 30 s, which would hide a shader posted just now.
+      const r = await fetch(base() + path, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
       if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
       return r.json();
     }
@@ -251,15 +254,19 @@ const mod: StudioMod = {
       },
     });
 
-    // Load the disk cache (instant), then sync in the background if it's stale.
+    // Load the disk cache (instant), then sync in the background.
     return (async () => {
       try {
         const c = JSON.parse(await studio.host.readText(file()));
         if (c.version === 2) { studio.state.corpus = c; index(); studio.events.emit('corpus:changed', c); }
       } catch { /* first run */ }
       if (studio.settings.autoSync !== false) {
-        studio.call('corpus.sync', {}, { caller: 'ui' }).catch((e) => studio.toast(`corpus sync failed: ${e.message}`, 'error'));
+        studio.call('corpus.sync', { force: true }, { caller: 'ui' }).catch((e) => studio.toast(`corpus sync failed: ${e.message}`, 'error'));
       }
+      // Opening the studio while it's already running only brings its window forward.
+      studio.host.listen?.('app:reopened', () => {
+        if (studio.settings.autoSync !== false) studio.call('corpus.sync', {}).catch(() => {});
+      });
     })();
   },
 };
