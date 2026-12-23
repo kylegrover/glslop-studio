@@ -72,7 +72,7 @@
 </script>
 
 {#snippet own()}
-  {#if studio.host.boot.bridgeUrl}<p class="own">Already talking to an agent in another app? <button class="link" onclick={() => studio.events.emit('agent:connect')}>connect that one instead</button></p>{/if}
+  {#if studio.host.boot.bridgeUrl}<p class="own">Already chatting with Claude Code or Codex in another app? <button class="link" onclick={() => studio.events.emit('agent:connect')}>connect that chat instead</button></p>{/if}
 {/snippet}
 
 <div class="agent">

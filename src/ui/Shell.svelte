@@ -60,7 +60,7 @@
   // The "connect your agent" window, opened from the editor, the agent panel and the footer.
   let connectEl = $state<HTMLDialogElement>();
   let connecting = $state(false);
-  let agentSeen = $state(false);
+  let agentHere = $state<string | null>(null); // the outside agent that reached the studio since it opened
   $effect(() => { if (connecting && connectEl && !connectEl.open) connectEl.showModal(); });
   let slot: HTMLElement;
   let cleanup: (() => void) | void;
@@ -101,8 +101,8 @@
       studio.events.on('view:open', ({ id, params }) => { if (id === 'agent') savePanel({ open: true }); else mount(id, params); }),
       studio.events.on('agent:toggle', () => savePanel({ open: !panel.open })),
       studio.events.on('agent:connect', () => (connecting = true)),
-      studio.events.on('mcp:seen', () => (agentSeen = true)),
-      studio.events.on('mcp:reset', () => (agentSeen = false)),
+      studio.events.on('mcp:seen', (s: any) => (agentHere = s.name)),
+      studio.events.on('mcp:reset', () => (agentHere = null)),
       studio.events.on('agent:dock', () => savePanel({ dock: DOCKS[(DOCKS.indexOf(panel.dock) + 1) % DOCKS.length] })),
       studio.events.on('toast', ({ msg, kind }) => {
         const id = ++seq; toasts = [...toasts, { id, msg, kind }];
@@ -173,14 +173,14 @@
   <footer class="statusbar">
     <span class="cc0">CONTENT = CC0</span>
     <span title={studio.host.boot.browserArgs}>{studio.host.kind === 'tauri' ? '' : 'browser · '}gpu: {studio.host.boot.angleBackend}</span>
-    {#if studio.host.boot.bridgeUrl}<button class="bridge" onclick={() => (connecting = true)} title="let an agent you already use work on shaders with you">{agentSeen ? '✓ your agent is connected' : 'connect your agent'}</button>{/if}
+    {#if studio.host.boot.bridgeUrl}<button class="bridge" onclick={() => (connecting = true)} title="let an agent you already use work on shaders with you">{agentHere ? `✓ ${agentHere} connected` : 'connect Claude / Codex'}</button>{/if}
     {#if progress}<span class="progress">{progress}</span>{/if}
   </footer>
   {#if connecting}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <dialog bind:this={connectEl} aria-labelledby="connect-title" onclose={() => (connecting = false)} onclick={(e) => { if (e.target === connectEl) connectEl?.close(); }}>
       <div class="connect-win">
-        <div class="connect-head"><h2 id="connect-title">connect your agent</h2><button onclick={() => connectEl?.close()} aria-label="close">×</button></div>
+        <div class="connect-head"><h2 id="connect-title">connect Claude / Codex</h2><button onclick={() => connectEl?.close()} aria-label="close">×</button></div>
         <ConnectAgent {studio} />
       </div>
     </dialog>

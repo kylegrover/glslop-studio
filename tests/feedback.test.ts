@@ -5,7 +5,7 @@ import test from 'node:test';
 const { Studio } = await import('../src/studio/api');
 const { handleMcp, mcpTools } = await import('../src/studio/mcp');
 const { default: mod, MAX_REPORT, reportText, scrub } = await import('../src/core/feedback');
-const { agentPrompt, setupPrompt } = await import('../src/studio/connect');
+const { agentName, agentPrompt, setupPrompt } = await import('../src/studio/connect');
 
 function setup(settings: Record<string, unknown> = {}, invoke = async (_cmd: string, _args: any): Promise<unknown> => null) {
   const studio = new Studio();
@@ -87,4 +87,15 @@ test('the setup message names the endpoint and the token file, and covers an old
   assert.match(p, /claude mcp add --transport http --scope user glslop-studio http:\/\/127\.0\.0\.1:47615\/mcp/);
   assert.match(p, /claude mcp remove --scope user glslop-studio/);
   assert.match(p, /\/cfg\/mcp-token/);
+});
+
+test('the pasted instructions connect first, and only offer to change settings', () => {
+  const p = agentPrompt('http://127.0.0.1:47615/mcp', '/cfg/mcp-token');
+  assert.ok(p.indexOf('"method":"tools/list"') < p.indexOf('claude mcp add'));
+  assert.match(p, /Don't change any settings unless I say yes/);
+  for (const m of p.matchAll(/^- .*?: (\{"jsonrpc".*\})$/gm)) JSON.parse(m[1]);
+});
+
+test('agents are shown by the name people know', () => {
+  assert.deepEqual(['claude-code', 'codex-mcp-client', 'Zed', '', undefined].map(agentName), ['Claude Code', 'Codex', 'Zed', 'Your agent', 'Your agent']);
 });
