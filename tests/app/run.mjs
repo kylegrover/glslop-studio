@@ -356,6 +356,15 @@ try {
   await ev('setTimeout(() => location.reload(), 50); return 1');
   await until(() => ev('return !window.__sameWindow && !!studio.state.corpus').catch(() => false), 20_000);
   check('starting again syncs, however recent the last sync was', await onBrowse('third'));
+  // The event a second launch sends to the running app (test copies don't have the single-instance check).
+  const reopen = () => tryInvoke('plugin:event|emit', { event: 'app:reopened', payload: null });
+  post('fourth');
+  r = await reopen();
+  await sleep(1500);
+  check('reopening a running studio soon after a sync does not sync again', r.ok && !(await ev(`return !!studio.state.shader('fourth')`)), r.error);
+  await ev('studio.settings.syncIntervalMin = 0; return 1');
+  r = await reopen();
+  check('...and does once the interval has passed', r.ok && await onBrowse('fourth'), r.error);
   api.close();
 
   // ------------------------------------------------------------------------------------------------
