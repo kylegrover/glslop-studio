@@ -23,8 +23,8 @@ Copies on 0.1.0 send no daily count until they update.
 
 On main, first in 0.2.0-beta.1:
 
-- **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code. Codex is on
-  the `codex-panel` branch.
+- **Agent panel:** ask for a change beside the open shader; it runs the user's own Claude Code or
+  Codex (Codex comes after beta.1).
 - **Connect your agent:** instructions to paste into any agent, or an MCP setup, with limited tools.
 - **Agent feedback:** agents can report problems with the studio; the human approves each report.
 

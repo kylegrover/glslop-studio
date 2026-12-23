@@ -1,6 +1,6 @@
 # Agent panel
 
-Status (2026-12-22): the Claude Code panel is on main (0.2.0-beta.1). Codex is on the `codex-panel` branch.
+Status (2026-12-22): on main. Claude Code is in 0.2.0-beta.1; Codex comes in the next beta.
 **Decided** marks Kyle's decisions.
 
 An optional panel beside the shader. The user asks for a change; the agent edits the open shader, reads
