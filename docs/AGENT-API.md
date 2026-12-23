@@ -9,14 +9,12 @@ studio from outside instead, with whatever agent you already use. There are two 
 
 ## 1. Built-in MCP endpoint
 
-The studio has to be open. Click **use your own agent** on the new page, or **connect your agent** in the
-footer, then paste what it copies into your chat. Both work with agents that can run commands (Claude Code,
-the Code tab in the Claude app, Codex):
+The studio has to be open. Click **connect Claude / Codex** on the new page or in the footer, copy the
+instructions, and paste them into your agent's chat. This works with agents that can run commands (Claude
+Code, the Code tab in the Claude app, Codex), also in a chat that's already open. The agent connects at once
+with plain HTTP requests, then offers to add the studio to its own MCP settings for later chats.
 
-- **Copy message for this chat:** works right away, in a chat that's already open. Nothing is installed.
-- **Copy message for every chat:** the agent adds the studio to its own MCP settings, for chats started later.
-
-The window says when an agent has reached the studio. It also has the MCP setup to paste by hand.
+The window says when an agent has reached the studio. Under "other ways to connect" it has the MCP setup to paste by hand.
 
 Regular chat in the Claude app can't use this endpoint: its custom connectors run from Anthropic's servers
 and can't reach your computer. Use section 2 there.

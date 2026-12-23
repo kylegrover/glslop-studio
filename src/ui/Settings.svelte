@@ -178,7 +178,7 @@
     {/each}
   </tbody></table>
 
-  <h2>connect your agent</h2>
+  <h2>connect Claude / Codex</h2>
   <ConnectAgent {studio} />
 
   {#if fbMode}

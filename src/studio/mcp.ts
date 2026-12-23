@@ -6,7 +6,7 @@
 //  - no `force`, no publishing, no mods, no settings
 // Rust checks a separate token for this path (it doesn't work on /tools). See docs/AGENT-API.md.
 import type { JsonSchema, Studio } from './api';
-import { feedbackHint } from './connect';
+import { agentName, feedbackHint, type AgentSeen } from './connect';
 import { argProblems } from './schema';
 
 type Args = Record<string, any>;
@@ -209,6 +209,17 @@ async function runTool(studio: Studio, name: string, t: McpTool, args: unknown, 
   }
 }
 
+/** Remember who reached the studio, so "connect your agent" can say that it worked, also next time. */
+function noteAgent(studio: Studio, msg: any) {
+  const was: AgentSeen | undefined = studio.settings.agentSeen;
+  const name = msg.method === 'initialize' ? agentName(msg.params?.clientInfo?.name) : was?.name ?? agentName(null);
+  const seen: AgentSeen = { at: Date.now(), name };
+  studio.settings.agentSeen = seen;
+  // Agents make many calls in a row, so the file only follows now and then.
+  if (was?.name !== name || seen.at - was.at > 60_000) void studio.saveSettings().catch(() => {});
+  studio.events.emit('mcp:seen', seen);
+}
+
 /** Answer one JSON-RPC message. null means there is nothing to send back (a notification). */
 export async function handleMcp(studio: Studio, msg: any, chatId?: string | null): Promise<unknown> {
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg?.id ?? null, error: { code, message } });
@@ -216,12 +227,7 @@ export async function handleMcp(studio: Studio, msg: any, chatId?: string | null
   if (msg.id === undefined) return null;
   const chat: ChatScope | undefined = chatId ? studio.state.agent?.scope(chatId) : undefined;
   if (chatId && !chat) return fail(-32600, 'this conversation is closed');
-  if (!chat) {
-    // Shown in "connect your agent", so the human can tell that it worked. Only MCP clients say who they are.
-    const name = msg.method === 'initialize' && typeof msg.params?.clientInfo?.name === 'string' ? msg.params.clientInfo.name.slice(0, 40) : studio.state.mcpSeen?.name ?? 'your agent';
-    studio.state.mcpSeen = { at: Date.now(), name };
-    studio.events.emit('mcp:seen', studio.state.mcpSeen);
-  }
+  if (!chat) noteAgent(studio, msg);
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result });
   switch (msg.method) {
     case 'initialize': return ok({

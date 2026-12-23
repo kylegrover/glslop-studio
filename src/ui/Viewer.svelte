@@ -132,7 +132,7 @@ void main(){
     <span class="kicker">new</span>
     <h2>{title}</h2>
     <span class="grow"></span>
-    {#if studio.host.boot.bridgeUrl}<button class="btn" onclick={() => studio.events.emit('agent:connect')} title="let Claude, Codex or another agent you already use edit this shader with you">use your own agent</button>{/if}
+    {#if studio.host.boot.bridgeUrl}<button class="btn" onclick={() => studio.events.emit('agent:connect')} title="let Claude, Codex or another agent you already use edit this shader with you">connect Claude / Codex</button>{/if}
     <button class="btn" onclick={() => load({ isf: SCRATCH, title: 'scratch' })}>+ blank</button>
     <button class="btn" onclick={openFile}>workspace files</button>
     <button class="btn" onclick={() => studio.host.open(`${studio.host.paths.workspace}/shaders`)}>open folder</button>
