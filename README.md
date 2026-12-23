@@ -45,14 +45,14 @@ macOS (Metal) and Linux (GL) ignore the ANGLE switch.
 - **new**: glslop's highlighted editor with hot reload, the translated (driver-side) source, and the
   compile **advisor**, which warns when a shader will be slow for glslop.com visitors.
 - **agent** (Ctrl+J): ask for changes to the open shader in a side panel. It runs the Claude Code or Codex on your computer, with your own account and only the studio's shader tools. Each shader keeps its own conversation, and every change can be undone.
-- **your own agent**: Settings → connect your agent copies instructions you can paste into Claude Code or Codex. Agents can also write a short report when the studio gets in their way; you see the text and decide whether it's sent.
+- **your own agent**: **use your own agent** on the new page (or **connect your agent** in the footer) copies a message to paste into the Claude app's Code tab, Claude Code or Codex. Agents can also write a short report when the studio gets in their way; you see the text and decide whether it's sent.
 - **account**: sign in with glslop and publish. Publishing always asks you first, in a window that shows exactly what will be sent.
 - **bench** (Settings → shader weight, or Ctrl+4): compile the corpus on the current backend and compare it with the D3D11 reference.
 - **settings**: backend, paths, mods (enable/disable/reload and errors), and the tool list.
 
 ## Agents
 
-Open **Settings → connect your agent** and copy the setup for Claude Code, Codex or another MCP agent. It
+Click **use your own agent** on the new page and paste the message it copies into the chat you already have. Your agent
 can search shaders, edit the open one, see the picture and read compile errors.
 
 For scripts, or an agent that changes the studio itself, use HTTP with the token from `~/.glslop-studio/bridge.json`, or `node bin/studio.mjs <tool> '<json>'`.

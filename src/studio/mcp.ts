@@ -216,6 +216,12 @@ export async function handleMcp(studio: Studio, msg: any, chatId?: string | null
   if (msg.id === undefined) return null;
   const chat: ChatScope | undefined = chatId ? studio.state.agent?.scope(chatId) : undefined;
   if (chatId && !chat) return fail(-32600, 'this conversation is closed');
+  if (!chat) {
+    // Shown in "connect your agent", so the human can tell that it worked. Only MCP clients say who they are.
+    const name = msg.method === 'initialize' && typeof msg.params?.clientInfo?.name === 'string' ? msg.params.clientInfo.name.slice(0, 40) : studio.state.mcpSeen?.name ?? 'your agent';
+    studio.state.mcpSeen = { at: Date.now(), name };
+    studio.events.emit('mcp:seen', studio.state.mcpSeen);
+  }
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result });
   switch (msg.method) {
     case 'initialize': return ok({

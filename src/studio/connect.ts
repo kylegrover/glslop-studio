@@ -27,3 +27,18 @@ If the studio doesn't answer, ask me to check that it's open. ${feedbackHint('fe
 
 Start by listing the tools and telling me which shader I have open.`;
 }
+
+/** Instructions that make an agent add the studio to its own MCP settings, for every later chat. */
+export function setupPrompt(mcpUrl: string, tokenFile: string): string {
+  return `Please add glslop studio, a desktop app for ISF (GLSL) shaders that runs on this computer, to your own MCP settings, so I can use it with you in every chat.
+
+- Name: glslop-studio
+- Type: HTTP, at ${mcpUrl}
+- Header: "Authorization: Bearer <token>". The token is the contents of ${tokenFile}. Read it inside your command, and don't print it or the command's output, which can repeat it.
+
+If you are Claude Code (also in the Claude app's Code tab), run: claude mcp add --transport http --scope user glslop-studio ${mcpUrl} --header "Authorization: Bearer <token>". If it says glslop-studio already exists, run claude mcp remove --scope user glslop-studio and add it again. If there is no claude command, add it under "mcpServers" in ~/.claude.json with "type": "http", "url" and "headers".
+If you are Codex, add this to ~/.codex/config.toml: [mcp_servers.glslop-studio] with url = "${mcpUrl}" and http_headers = { Authorization = "Bearer <token>" }.
+If you are another agent, use your own MCP settings.
+
+If glslop-studio is already in your settings, replace it. Keep everything else in the file as it is. When you're done, tell me to start a new chat to use it.`;
+}

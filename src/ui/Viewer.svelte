@@ -132,6 +132,7 @@ void main(){
     <span class="kicker">new</span>
     <h2>{title}</h2>
     <span class="grow"></span>
+    {#if studio.host.boot.bridgeUrl}<button class="btn" onclick={() => studio.events.emit('agent:connect')} title="let Claude, Codex or another agent you already use edit this shader with you">use your own agent</button>{/if}
     <button class="btn" onclick={() => load({ isf: SCRATCH, title: 'scratch' })}>+ blank</button>
     <button class="btn" onclick={openFile}>workspace files</button>
     <button class="btn" onclick={() => studio.host.open(`${studio.host.paths.workspace}/shaders`)}>open folder</button>
@@ -184,7 +185,7 @@ void main(){
 
 <style>
   .page { max-width: 1600px; margin: 0 auto; padding: 14px 24px 40px; }
-  .headrow { display: flex; gap: 10px; align-items: baseline; margin-bottom: 12px; }
+  .headrow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-bottom: 12px; }
   .headrow h2 { margin: 0; }
   .recover { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; padding: 8px 12px; border: 2px solid var(--line); background: var(--paper); font-size: 13px; }
   .grow { flex: 1; }

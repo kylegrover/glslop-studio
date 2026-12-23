@@ -7,6 +7,7 @@
   import { transitionViews } from './motion';
   import TitleBar from './TitleBar.svelte';
   import FeedbackCard from './FeedbackCard.svelte';
+  import ConnectAgent from './ConnectAgent.svelte';
 
   let { studio }: { studio: Studio } = $props();
   // svelte-ignore state_referenced_locally
@@ -56,6 +57,11 @@
     bar.addEventListener('pointermove', move);
     bar.addEventListener('lostpointercapture', () => { bar.removeEventListener('pointermove', move); savePanel({}); }, { once: true });
   }
+  // The "connect your agent" window, opened from the editor, the agent panel and the footer.
+  let connectEl = $state<HTMLDialogElement>();
+  let connecting = $state(false);
+  let agentSeen = $state(false);
+  $effect(() => { if (connecting && connectEl && !connectEl.open) connectEl.showModal(); });
   let slot: HTMLElement;
   let cleanup: (() => void) | void;
   let seq = 0;
@@ -94,6 +100,9 @@
       studio.events.on('views:changed', ({ key }) => { refresh(); if (key === active) mount(active, params, false); }),
       studio.events.on('view:open', ({ id, params }) => { if (id === 'agent') savePanel({ open: true }); else mount(id, params); }),
       studio.events.on('agent:toggle', () => savePanel({ open: !panel.open })),
+      studio.events.on('agent:connect', () => (connecting = true)),
+      studio.events.on('mcp:seen', () => (agentSeen = true)),
+      studio.events.on('mcp:reset', () => (agentSeen = false)),
       studio.events.on('agent:dock', () => savePanel({ dock: DOCKS[(DOCKS.indexOf(panel.dock) + 1) % DOCKS.length] })),
       studio.events.on('toast', ({ msg, kind }) => {
         const id = ++seq; toasts = [...toasts, { id, msg, kind }];
@@ -164,14 +173,29 @@
   <footer class="statusbar">
     <span class="cc0">CONTENT = CC0</span>
     <span title={studio.host.boot.browserArgs}>{studio.host.kind === 'tauri' ? '' : 'browser · '}gpu: {studio.host.boot.angleBackend}</span>
-    {#if studio.host.boot.bridgeUrl}<span>agent bridge {studio.host.boot.bridgeUrl.replace('http://', '')}</span>{/if}
+    {#if studio.host.boot.bridgeUrl}<button class="bridge" onclick={() => (connecting = true)} title="let an agent you already use work on shaders with you">{agentSeen ? '✓ your agent is connected' : 'connect your agent'}</button>{/if}
     {#if progress}<span class="progress">{progress}</span>{/if}
   </footer>
+  {#if connecting}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <dialog bind:this={connectEl} aria-labelledby="connect-title" onclose={() => (connecting = false)} onclick={(e) => { if (e.target === connectEl) connectEl?.close(); }}>
+      <div class="connect-win">
+        <div class="connect-head"><h2 id="connect-title">connect your agent</h2><button onclick={() => connectEl?.close()} aria-label="close">×</button></div>
+        <ConnectAgent {studio} />
+      </div>
+    </dialog>
+  {/if}
   <FeedbackCard {studio} />
   <div class="toasts">{#each toasts as t (t.id)}<div class="toast {t.kind}">{t.msg}</div>{/each}</div>
 </div>
 
 <style>
+  dialog { width: min(640px, calc(100vw - 40px)); padding: 0; border: 4px solid var(--line); background: var(--paper); color: #000; box-shadow: 8px 8px 0 var(--magenta); }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .connect-win { padding: 14px 16px; }
+  .connect-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; } .connect-head h2 { margin: 0; }
+  .connect-head button { font: inherit; border: 2px outset #e8e6dc; background: #e8e6dc; color: #000; cursor: pointer; }
+  .bridge { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
   .shell { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
   .shell.custom-bar { grid-template-rows: auto auto 1fr auto; }
   .site-head { border-bottom: 6px double var(--line); background: repeating-linear-gradient(137deg, var(--paper) 0 14px, #dedcce 14px 28px); transform: rotate(0.3deg); position: relative; z-index: 40; margin-bottom: 4px; }
