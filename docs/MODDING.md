@@ -89,7 +89,7 @@ It is also `window.studio`, so devtools (right-click → Inspect in a dev build)
 - **Hide a view:** `studio.views.wrap('glsl', v => ({ ...v, hidden: true }))`.
 - **Remove a core feature:** add `"core:bench"` to `settings.json` → `disabledMods`. Core mod ids are
   `core:corpus`, `core:gl`, `core:thumbs`, `core:live`, `core:weight`, `core:bench`, `core:advisor`, `core:views`,
-  `core:account`, `core:updates`, `core:agent`, `core:feedback`.
+  `core:account`, `core:agent`, `core:feedback`.
 - **Point at another glslop:** `"glslopBase": "http://127.0.0.1:4399"` in settings.json, then `corpus.sync` with `{"force": true}`.
 - **Intercept every tool call:** `studio.events.on('tool:before', ...)`, or wrap specific tools.
 - **Add a Svelte view:** mods are plain ES modules loaded at runtime and are not compiled by the app's
