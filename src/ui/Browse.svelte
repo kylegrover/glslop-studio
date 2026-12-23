@@ -89,6 +89,19 @@
   }
   function setSort(k: string) { if (k === 'random') st.seed = Math.random().toString(36).slice(2, 8); sort = k; }
   function clear() { q = ''; tag = ''; author = ''; }
+  async function sync() {
+    try {
+      const r = await studio.call('corpus.sync', { force: true }, { caller: 'ui' });
+      studio.toast(r.new ? `${r.new} new shader${r.new === 1 ? '' : 's'}` : 'no new shaders');
+    } catch { /* the shell shows the error */ }
+  }
+  // F5 or Ctrl/Cmd+R looks for new shaders instead of reloading the app. Ctrl+F5 still reloads.
+  function onKey(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.shiftKey || e.altKey || !(mod ? e.key.toLowerCase() === 'r' : e.key === 'F5')) return;
+    e.preventDefault();
+    if (!e.repeat) sync();
+  }
 
   onMount(() => {
     scroller = gridEl.closest('.view-root');
@@ -104,6 +117,8 @@
   let first = true;
   $effect(() => { void q; void sort; void tag; void author; if (first) { first = false; return; } refresh(); });
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="wrap">
   <section class="panel browse-head">
@@ -126,7 +141,7 @@
     {#if author}<span class="tagfilter">· by: <b>@{author}</b> <button class="linkish" onclick={() => (author = '')}>[clear]</button></span>{/if}
     <span class="grow"></span>
     <label class="opt"><input type="checkbox" bind:checked={showTimes} onchange={() => { studio.settings.browseShowTimes = showTimes; studio.saveSettings(); }} /> compile times</label>
-    <button class="linkish" title={syncedAt ? `synced ${new Date(syncedAt).toLocaleString()}` : 'never synced'} onclick={() => studio.call('corpus.sync', { force: true }, { caller: 'ui' })}>↻ sync</button>
+    <button class="linkish" title={`look for new shaders (F5)${syncedAt ? ` · synced ${new Date(syncedAt).toLocaleString()}` : ''}`} onclick={sync}>↻ sync</button>
   </div>
 
   {#if techPage}

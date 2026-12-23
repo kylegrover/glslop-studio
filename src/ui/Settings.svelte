@@ -147,7 +147,7 @@
       </select></label>
     <label><input type="checkbox" bind:checked={hoverPlay} onchange={() => setSetting('hoverPlay', hoverPlay)} /> play on hover</label>
     <label><input type="checkbox" bind:checked={autoSync} onchange={() => setSetting('autoSync', autoSync)} /> sync on launch</label>
-    <label>min between syncs <input type="number" min="0" style="width:60px" bind:value={syncMin} onchange={() => setSetting('syncIntervalMin', +syncMin)} /></label>
+    <label title="when you come back to a studio that was left open">min between syncs while open <input type="number" min="0" style="width:60px" bind:value={syncMin} onchange={() => setSetting('syncIntervalMin', +syncMin)} /></label>
   </div>
   <div class="row">
     <button onclick={() => studio.call('corpus.sync', { force: true }, { caller: 'ui' }).then(refreshStats)}>sync now</button>
