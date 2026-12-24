@@ -6,8 +6,7 @@ export function isfNotes(isf: string): string[] {
   if (!p.ok) return [];
   const sized = (p.isf.passes ?? []).filter((x) => x.WIDTH !== undefined || x.HEIGHT !== undefined);
   if (!sized.length) return [];
-  return [`WIDTH and HEIGHT in PASSES are ignored here (${sized.map((x) => x.TARGET ?? 'the last pass').join(', ')}): every buffer is RENDERSIZE. `
-    + 'For a small data table, write it in the corner by gl_FragCoord and read it with IMG_PIXEL(name, cell + 0.5), not with 0 to 1 coordinates.'];
+  return [`glslop.com doesn't support WIDTH and HEIGHT in PASSES yet (${sized.map((x) => x.TARGET ?? 'the last pass').join(', ')}): it draws every buffer at full size, so this can look different there.`];
 }
 
 /** Adds `notes` to a tool result, only when there are any. */

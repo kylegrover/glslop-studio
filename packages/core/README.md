@@ -54,6 +54,17 @@ Set once per JS realm (the page, and again inside each worker) before loading sh
 - `blockingCompile`: skip `KHR_parallel_shader_compile`, so `load()` blocks for exactly the driver's
   time. Useful for cost measurements in hidden windows, where timers are throttled.
 
+## Pass sizes
+
+A pass with a `TARGET` may set `WIDTH` and `HEIGHT`: a number, or an expression like `"floor($WIDTH/4.0)"`. It can
+use `$WIDTH` and `$HEIGHT` (the output size), number inputs (`$scale`), `+ - * / %`, and `floor ceil round abs sqrt
+min max pow`. Sizes are rounded down and limited to 4096 per side, or the output size if that is larger. Without
+them a buffer is as big as the output.
+
+In a sized pass `RENDERSIZE` is that pass's size. `IMG_PIXEL(buf, px)` and `IMG_SIZE(buf)` use the size of `buf` when
+it is named directly; through a function parameter they fall back to the output size. Buffers are cleared when a
+size changes.
+
 ## Notes
 
 - ISF here means glslop's dialect: GLSL ES 1.00 bodies with an ISF JSON header, rendered in WebGL2.

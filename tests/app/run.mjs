@@ -133,7 +133,38 @@ try {
   await ev(`document.querySelector('.btn.apply').click(); return 1`);
   check('the apply button clears dirty', await until(async () => (await call('viewer.state')).result.dirty === false));
   r = await call('viewer.setSource', { isf: '/*{ "PASSES": [ { "TARGET": "data", "WIDTH": 8, "HEIGHT": 8 }, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }\n' });
-  check('...so the agent can update again, and hears that pass sizes are ignored', r.result?.ok === true && /ignored here \(data\)/.test(r.result.notes?.[0] ?? ''), JSON.stringify(r));
+  check('...so the agent can update again, and hears that the site ignores pass sizes', r.result?.ok === true && /glslop\.com doesn't support/.test(r.result.notes?.[0] ?? ''), JSON.stringify(r));
+
+  // ------------------------------------------------------------------------------------------------
+  section('pass sizes');
+  const SIZED = `/*{ "INPUTS": [ { "NAME": "n", "TYPE": "float", "DEFAULT": 4 } ], "PASSES": [
+    { "TARGET": "data", "WIDTH": 8, "HEIGHT": "$n" }, { "TARGET": "quarter", "WIDTH": "floor($WIDTH/4.0)", "PERSISTENT": true }, {} ] }*/
+  void main(){
+    if (PASSINDEX == 0) gl_FragColor = vec4(floor(gl_FragCoord.xy), RENDERSIZE) / 255.0;
+    else if (PASSINDEX == 1) gl_FragColor = vec4(RENDERSIZE, IMG_THIS_PIXEL(quarter).b * 255.0 + 1.0, 255.0) / 255.0;
+    else if (gl_FragCoord.x < 20.0) gl_FragColor = vec4(IMG_PIXEL(data, vec2(3.5, 2.5)).rg, IMG_SIZE(data) / 255.0);
+    else if (gl_FragCoord.x < 40.0) gl_FragColor = IMG_PIXEL(quarter, vec2(1.5));
+    else gl_FragColor = vec4(RENDERSIZE, IMG_PIXEL(data, vec2(0.5)).ba * 255.0) / 255.0;
+  }`;
+  const sized = await ev(`
+    const c = document.createElement('canvas'); c.width = 60; c.height = 30;
+    const g = new studio.state.gl.GlslopRenderer(c), src = ${JSON.stringify(SIZED)}, out = {};
+    const at = (x) => { const a = g.readPixels(), i = (5 * 60 + x) * 4; return [...a.slice(i, i + 4)].join(); };
+    out.load = await g.load(src);
+    g.draw(0); g.draw(0.1);
+    out.data = at(5); out.quarter = at(25); out.screen = at(50); out.gl = g.gl.getError();
+    out.sizes = g.diagnostics().passes.map((p) => p.width + 'x' + p.height).join(' ');
+    g.setInputValue('n', 6); g.draw(0.2); out.after = at(5);
+    out.bad = (await g.load(src.replace('floor($WIDTH/4.0)', '$WIDTH/'))).errors[0];
+    out.clash = (await g.load(src.replace('}, {} ]', '}, { "TARGET": "data", "WIDTH": 9 }, {} ]'))).errors[0];
+    g.dispose(); return out;`);
+  check('a sized shader compiles and draws without GL errors', sized.load.compileOk && sized.gl === 0, JSON.stringify(sized.load.errors));
+  check('IMG_PIXEL and IMG_SIZE use the size of the buffer they name', sized.data === '3,2,8,4', sized.data);
+  check('an expression, one side only, and feedback work', sized.quarter === '15,30,2,255' && sized.sizes === '8x4 15x30', `${sized.quarter} ${sized.sizes}`);
+  check('RENDERSIZE is the size of the pass being drawn', sized.screen === '60,30,8,4', sized.screen);
+  check('an input can change a size', sized.after === '3,2,8,6', sized.after);
+  check('a size it cannot read is an error that names it', /PASSES WIDTH of quarter/.test(sized.bad ?? ''), sized.bad);
+  check('two sizes for one buffer are an error', /Conflicting WIDTH/.test(sized.clash ?? ''), sized.clash);
 
   // ------------------------------------------------------------------------------------------------
   section('updates that arrive while a shader is still opening');

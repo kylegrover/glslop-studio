@@ -74,9 +74,9 @@ test('the refusal shows what differs and what to do, with force last', () => {
   assert.doesNotMatch(m.replace(/,? or pass force:true[^]*$/, '.'), /force/);
 });
 
-test('ignored pass sizes are pointed out, and nothing else is', () => {
+test('pass sizes the site ignores are pointed out, and nothing else is', () => {
   const isf = (pass: string) => `/*{ "PASSES": [ ${pass}, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }`;
-  assert.match(isfNotes(isf('{ "TARGET": "data", "WIDTH": 8, "HEIGHT": 8, "FLOAT": true }'))[0], /ignored here \(data\)/);
+  assert.match(isfNotes(isf('{ "TARGET": "data", "WIDTH": 8, "HEIGHT": 8, "FLOAT": true }'))[0], /glslop\.com doesn't support[^]*\(data\)/);
   assert.deepEqual(isfNotes(isf('{ "TARGET": "data", "FLOAT": true }')), []);
   assert.deepEqual(isfNotes('not isf'), []);
 });
