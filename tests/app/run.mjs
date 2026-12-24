@@ -117,6 +117,13 @@ try {
   check('the agent can replace its own broken update without force', r.result?.ok === true, r.error);
 
   // ------------------------------------------------------------------------------------------------
+  await typeInEditor('\n// applied by the human');
+  await ev(`document.querySelector('.btn.apply').click(); return 1`);
+  check('the apply button clears dirty', await until(async () => (await call('viewer.state')).result.dirty === false));
+  r = await call('viewer.setSource', { isf: '/*{ "PASSES": [ { "TARGET": "data", "WIDTH": 8, "HEIGHT": 8 }, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }\n' });
+  check('...so the agent can update again, and hears that pass sizes are ignored', r.result?.ok === true && /ignored here \(data\)/.test(r.result.notes?.[0] ?? ''), JSON.stringify(r));
+
+  // ------------------------------------------------------------------------------------------------
   section('updates that arrive while a shader is still opening');
   const KNOB = '/*{ "INPUTS": [ { "NAME": "k", "TYPE": "float", "DEFAULT": 1.0, "MIN": 0.0, "MAX": 4.0 } ] }*/\nvoid main(){ gl_FragColor = vec4(k, 0.0, 0.0, 1.0); }\n';
   // Hidden WebKit windows may not run animation frames. Draw the active program before sampling it.
@@ -253,6 +260,7 @@ try {
   await typeInEditor('// human typing');
   r = await mcpTool('viewer__setSource', { isf: V3 });
   check('it cannot replace what the human is typing', r?.isError === true && !/force/.test(r.content[0].text) && /human typing/.test(await source()), r?.content?.[0]?.text);
+  check('the refusal shows the typed text and says who can clear it', /\+ .*human typing/.test(r.content[0].text) && /press apply/.test(r.content[0].text), r.content[0].text);
   r = await mcpTool('viewer__open', { isf: V3 });
   check('or open something else over it', r?.isError === true && /human typing/.test(await source()), r?.content?.[0]?.text);
   const inWindow = (code) => ev(`const d = document.querySelector('dialog'); ${code}`);

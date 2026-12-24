@@ -62,7 +62,7 @@ function snapshot(canvas: HTMLCanvasElement): string {
 
 const TOOLS: Record<string, McpTool> = {
   'viewer.state': {
-    description: 'What the human is looking at: title, input values, compile errors, and whether they have unapplied edits (dirty).',
+    description: 'What the human is looking at: title, input values, compile errors, and whether they have unapplied edits (dirty: true until they press apply or revert, or if applying failed; see errors).',
     readOnly: true,
     run: async (s) => text(await call(s, 'viewer.state')),
   },
@@ -86,7 +86,7 @@ const TOOLS: Record<string, McpTool> = {
     },
   },
   'viewer.setSource': {
-    description: 'Replace the open shader\'s source; it compiles and shows at once, and the human can undo it. Returns compile errors. Refused while the human has unapplied edits: read them with viewer__getSource and ask. weight:true also measures compile cost.',
+    description: 'Replace the open shader\'s source; it compiles and shows at once, and the human can undo it. Returns compile errors. Refused while the human has unapplied edits: ask them to press apply or revert. weight:true also measures compile cost.',
     props: { isf: str('the complete ISF source'), weight: { type: 'boolean' } },
     required: ['isf'],
     run: async (s, a) => { openEditor(s); return text(await call(s, 'viewer.setSource', a)); },

@@ -5,6 +5,7 @@ import type { Studio, StudioMod } from '../studio/api';
 import { joinPath } from '../studio/host';
 import { GlslopRenderer, renderPosterFrame, captureTimeline, measureRenderFrames, type CompileRecord } from '@glslop/core/runtime';
 import { parseISF } from '@glslop/core/parse';
+import { withNotes } from '../studio/notes';
 
 export interface CompileOutcome {
   ok: boolean;
@@ -90,9 +91,10 @@ const mod: StudioMod = {
       description: 'Compile an ISF shader on this machine\'s GPU. Returns ok/errors, compile ms, backend. Cold by default (ANGLE cache defeated).',
       input: { type: 'object', properties: { ...SRC, cold: { type: 'boolean' }, translated: { type: 'boolean', description: 'include backend-translated source' } } },
       async run(args: { isf?: string; id?: string; path?: string; cold?: boolean; translated?: boolean }) {
-        const { outcome } = await compileOnce(studio, await sourceOf(studio, args), { cold: args.cold });
+        const isf = await sourceOf(studio, args);
+        const { outcome } = await compileOnce(studio, isf, { cold: args.cold });
         const { record, ...rest } = outcome;
-        return { ...rest, translatedBytes: record?.translatedSource?.length ?? null, ...(args.translated ? { translatedSource: record?.translatedSource, fragmentSource: record?.fragmentSource } : {}) };
+        return { ...withNotes(rest, isf), translatedBytes: record?.translatedSource?.length ?? null, ...(args.translated ? { translatedSource: record?.translatedSource, fragmentSource: record?.fragmentSource } : {}) };
       },
     });
 
@@ -143,9 +145,10 @@ const mod: StudioMod = {
       description: 'Parse the ISF header: inputs, passes, description. No GPU.',
       input: { type: 'object', properties: SRC },
       async run(args: any) {
-        const p = parseISF(await sourceOf(studio, args));
+        const isf = await sourceOf(studio, args);
+        const p = parseISF(isf);
         if (!p.ok) return { ok: false, error: p.error };
-        return { ok: true, header: p.isf.header, inputs: p.isf.inputs, passes: p.isf.passes, bodyLines: p.isf.body.split('\n').length };
+        return withNotes({ ok: true, header: p.isf.header, inputs: p.isf.inputs, passes: p.isf.passes, bodyLines: p.isf.body.split('\n').length }, isf);
       },
     });
 

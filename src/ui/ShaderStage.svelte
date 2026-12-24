@@ -5,7 +5,7 @@
   import { onMount } from 'svelte';
   import type { Studio } from '../studio/api';
   import { GlslopRenderer, defaultFor } from '@glslop/core/runtime';
-  import { humanEdits } from './edits';
+  import { editsRefusal, humanEdits } from './edits';
   import { parseISF } from '@glslop/core/parse';
   import type { ISFInput } from '@glslop/core/types';
   import IsfCodeArea from '@glslop/ui/IsfCodeArea.svelte';
@@ -286,7 +286,7 @@
       setSource: async (src: string, _title?: string, from = 'agent', force = false) => {
         // Don't silently replace what the human is in the middle of typing.
         if (from !== 'you' && !force && humanEdits(source, applied, lastOutside)) {
-          throw new Error('the human has unapplied edits in the editor. Read them with viewer.getSource and merge, or pass force:true to replace them (viewer.undo brings them back).');
+          throw new Error(editsRefusal(source, applied, compileErr));
         }
         if (src !== source) history = [...history, { source, from, at: Date.now() }].slice(-HISTORY_MAX);
         editing = true;

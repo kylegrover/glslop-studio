@@ -8,6 +8,7 @@ import ShaderPage from '../ui/ShaderPage.svelte';
 import Glsl from '../ui/Glsl.svelte';
 import Bench from '../ui/Bench.svelte';
 import Settings from '../ui/Settings.svelte';
+import { withNotes } from '../studio/notes';
 
 export function svelteView(Component: any) {
   return (el: HTMLElement, studio: Studio, params: Record<string, unknown>) => {
@@ -65,13 +66,13 @@ const mod: StudioMod = {
 
     studio.tools.add({
       name: 'viewer.setSource',
-      description: 'Replace the live viewer\'s source (hot reload). The human sees it immediately, with an "updated by agent" flash and an undo link. Refused if the human has unapplied edits (viewer.state says dirty): read them with viewer.getSource and merge, or pass force:true. Returns the compile result; pass weight:true to also get the gauges (desktop + browser/d3d11 compile-to-first-frame; glslop.com autoplays under 500 ms).',
+      description: 'Replace the live viewer\'s source (hot reload). The human sees it immediately, with an "updated by agent" flash and an undo link. Refused if the human has unapplied edits (viewer.state says dirty): ask them to press apply or revert, or merge their text into yours and pass force:true. Returns the compile result; pass weight:true to also get the gauges (desktop + browser/d3d11 compile-to-first-frame; glslop.com autoplays under 500 ms).',
       input: { type: 'object', properties: { isf: { type: 'string' }, title: { type: 'string' }, weight: { type: 'boolean' }, force: { type: 'boolean' } }, required: ['isf'] },
       async run(args: { isf: string; title?: string; weight?: boolean; force?: boolean }, ctx) {
         const v = await viewer();
         const r = await v.setSource(args.isf, args.title, ctx.caller === 'ui' ? 'you' : 'agent', !!args.force);
-        if (!args.weight || !r.ok || !studio.state.weight) return r;
-        return { ...r, weight: await studio.call('weight.measure', { isf: args.isf }, { caller: ctx.caller }) };
+        if (!args.weight || !r.ok || !studio.state.weight) return withNotes(r, args.isf);
+        return { ...withNotes(r, args.isf), weight: await studio.call('weight.measure', { isf: args.isf }, { caller: ctx.caller }) };
       },
     });
 
