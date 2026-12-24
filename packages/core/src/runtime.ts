@@ -1,5 +1,6 @@
 import { parseISF } from './parse.js';
 import { waitForCompile } from './compile-wait.js';
+import { OUTPUT_SIZE, bufSizeName, bufferSizes, sidePixels, sizedMacros, useBufferSizes, type BufferSize } from './pass-size.js';
 import type { ISFInput, ISFPass } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -11,8 +12,9 @@ import type { ISFInput, ISFPass } from './types.js';
 // of byte identity across different hardware, drivers, texture availability or DATE values.
 // ---------------------------------------------------------------------------
 
-// ISF host functions for sampling images/buffers. We render every buffer at RENDERSIZE,
-// so IMG_SIZE is RENDERSIZE and IMG_PIXEL maps pixel->normalized by RENDERSIZE.
+// ISF host functions for sampling images/buffers. Without WIDTH/HEIGHT in PASSES every buffer has the
+// output's size, so IMG_SIZE is RENDERSIZE and IMG_PIXEL maps pixel->normalized by RENDERSIZE. Shaders
+// that do size a buffer get sizedMacros (pass-size.ts) instead.
 const IMG_MACROS = `#define IMG_THIS_PIXEL(img) texture2D(img, isf_FragNormCoord)
 #define IMG_THIS_NORM_PIXEL(img) texture2D(img, isf_FragNormCoord)
 #define IMG_NORM_PIXEL(img, nc) texture2D(img, (nc))
@@ -41,6 +43,8 @@ interface BufferTex {
   b: WebGLTexture;
   read: 'a' | 'b'; // which texture holds the latest content
   float: boolean;
+  w: number;
+  h: number;
 }
 
 // One image INPUT: another shader's poster, sampled as a static texture. `tex` is null until
@@ -198,7 +202,11 @@ export function defaultFor(input: ISFInput): number | boolean | number[] {
   }
 }
 
-function buildFragment(body: string, inputs: ISFInput[], bufferNames: string[]): string {
+// A declared WIDTH/HEIGHT can't make a buffer larger than this per side: two RGBA16F textures of 4096 x 4096
+// already take 256 MB.
+const MAX_BUFFER_SIDE = 4096;
+
+function buildFragment(body: string, inputs: ISFInput[], bufferNames: string[], sized: boolean): string {
   const decls = inputs
     .filter((i) => !RESERVED.has(i.NAME))
     .map(uniformDecl)
@@ -216,8 +224,8 @@ uniform int PASSINDEX;
 uniform vec4 DATE;
 ${samplers}
 ${decls}
-${IMG_MACROS}
-${body}`;
+${sized ? sizedMacros(bufferNames) : IMG_MACROS}
+${sized ? useBufferSizes(body, bufferNames) : body}`;
 }
 
 export class GlslopRenderer {
@@ -245,8 +253,8 @@ export class GlslopRenderer {
   private bufferNames: string[] = [];
   private buffers = new Map<string, BufferTex>();
   private fbo: WebGLFramebuffer | null = null;
-  private bufW = 0;
-  private bufH = 0;
+  private sizes = new Map<string, BufferSize>(); // buffers with a WIDTH or HEIGHT
+  private bufLayout = ''; // what the allocated buffers were sized for
   private canFloat = false;
 
   // image INPUTS (poster-as-texture)
@@ -449,7 +457,10 @@ export class GlslopRenderer {
     const inputs = parsed.isf.inputs;
     const passes = parsed.isf.passes;
     const bufferNames = bufferNamesOf(passes);
-    const fragSrc = buildFragment(parsed.isf.body, inputs, bufferNames);
+    let sizes: Map<string, BufferSize>;
+    try { sizes = bufferSizes(passes, (n) => n === 'WIDTH' || n === 'HEIGHT' || inputs.some((i) => i.NAME === n && (i.TYPE === 'float' || i.TYPE === 'long'))); }
+    catch (e) { return { compileOk: false, errors: [(e as Error).message], inputs }; }
+    const fragSrc = buildFragment(parsed.isf.body, inputs, bufferNames, sizes.size > 0);
 
     // Kick off BOTH stages and the link before asking anything about any of them: every query is a
     // potential stall point, so they all belong after awaitProgramReady, not interleaved here.
@@ -519,6 +530,7 @@ export class GlslopRenderer {
     this.inputs = inputs;
     this.passes = passes;
     this.bufferNames = bufferNames;
+    this.sizes = sizes;
     this.disposeBuffers(); // new ISF -> rebuild targets lazily on next draw
     this.setupImageInputs(); // new ISF -> (re)load any poster textures
 
@@ -571,12 +583,12 @@ export class GlslopRenderer {
       passes: this.bufferNames.map(target => {
         const passes = this.passes.filter(p => p.TARGET === target);
         const requestedFloat = passes.some(p => truthy(p.FLOAT));
-        return { target, width: this.canvas.width, height: this.canvas.height,
+        return { target, ...this.bufferSize(target),
           format: requestedFloat && this.canFloat ? 'RGBA16F' : 'RGBA8',
           filter: passes.find(p => p.FILTER)?.FILTER ?? 'LINEAR',
           persistent: passes.some(p => truthy(p.PERSISTENT)),
           fallback: requestedFloat && !this.canFloat,
-          ignoredDimensions: passes.some(p => p.WIDTH !== undefined || p.HEIGHT !== undefined) };
+          ignoredDimensions: false };
       }),
     };
   }
@@ -591,9 +603,13 @@ export class GlslopRenderer {
   // Common + INPUT uniforms for one pass. Buffer sampler bindings happen in draw().
   // meta lets a deterministic driver (the video exporter) override the live-loop defaults so motion
   // speed matches wall-clock at the export fps and feedback advances exactly once per output frame.
-  private setUniforms(t: number, passIndex: number, meta?: FrameMeta): void {
+  private setUniforms(t: number, passIndex: number, width: number, height: number, meta?: FrameMeta): void {
     const gl = this.gl;
-    gl.uniform2f(this.loc('RENDERSIZE'), this.canvas.width, this.canvas.height);
+    gl.uniform2f(this.loc('RENDERSIZE'), width, height); // of this pass, as in other ISF hosts
+    if (this.sizes.size) {
+      gl.uniform2f(this.loc(OUTPUT_SIZE), this.canvas.width, this.canvas.height);
+      this.bufferNames.forEach((name, i) => { const b = this.buffers.get(name)!; gl.uniform2f(this.loc(bufSizeName(i)), b.w, b.h); });
+    }
     gl.uniform1f(this.loc('TIME'), t);
     gl.uniform1f(this.loc('TIMEDELTA'), meta?.timeDelta ?? 1 / 60);
     gl.uniform1i(this.loc('FRAMEINDEX'), meta?.frameIndex ?? Math.floor(t * 60));
@@ -647,6 +663,7 @@ export class GlslopRenderer {
 
     for (let pi = 0; pi < passList.length; pi++) {
       const target = passList[pi].TARGET;
+      let width = this.canvas.width, height = this.canvas.height;
 
       // destination: an offscreen buffer, or the screen (a pass with no TARGET)
       if (target) {
@@ -654,11 +671,11 @@ export class GlslopRenderer {
         const writeKey = bt.read === 'a' ? 'b' : 'a';
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bt[writeKey], 0);
-        gl.viewport(0, 0, this.bufW, this.bufH);
+        width = bt.w; height = bt.h;
       } else {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       }
+      gl.viewport(0, 0, width, height);
 
       // bind every buffer's current (read) texture as a sampler — including the one being
       // written: ping-pong guarantees read != write, so a feedback pass reads last frame
@@ -678,7 +695,7 @@ export class GlslopRenderer {
         unit++;
       }
 
-      this.setUniforms(t, pi, meta);
+      this.setUniforms(t, pi, width, height, meta);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // what we just wrote becomes the latest content for later passes + next frame
@@ -696,28 +713,39 @@ export class GlslopRenderer {
     return this.passes.some((p) => !!p.TARGET && truthy(p.PERSISTENT));
   }
 
-  // (Re)allocate ping-pong textures for every TARGET at the current canvas size.
+  // A TARGET's size in pixels: its WIDTH/HEIGHT, else the canvas.
+  private bufferSize(name: string): { width: number; height: number } {
+    const w = Math.max(1, this.canvas.width), h = Math.max(1, this.canvas.height), size = this.sizes.get(name);
+    if (!size) return { width: w, height: h };
+    const vars = (n: string) => (n === 'WIDTH' ? w : n === 'HEIGHT' ? h : Number(this.values.get(n)));
+    const max = (side: number) => Math.max(side, MAX_BUFFER_SIDE); // never below what an unsized buffer gets
+    return { width: sidePixels(size.width, vars, w, max(w)), height: sidePixels(size.height, vars, h, max(h)) };
+  }
+
+  // (Re)allocate ping-pong textures for every TARGET when the canvas, or an input a size uses, changes.
   private ensureBuffers(): void {
     if (this.bufferNames.length === 0) return;
-    const w = Math.max(1, this.canvas.width);
-    const h = Math.max(1, this.canvas.height);
-    if (this.buffers.size === this.bufferNames.length && this.bufW === w && this.bufH === h) return;
+    const sizes = this.bufferNames.map((n) => this.bufferSize(n));
+    const layout = [this.canvas.width, this.canvas.height, ...sizes.flatMap((s) => [s.width, s.height])].join();
+    if (this.buffers.size === this.bufferNames.length && this.bufLayout === layout) return;
     this.disposeBuffers();
     const gl = this.gl;
     this.fbo = gl.createFramebuffer();
     const floats = new Set<string>();
     for (const p of this.passes) if (p.TARGET && truthy(p.FLOAT)) floats.add(p.TARGET);
-    for (const name of this.bufferNames) {
+    for (const [i, name] of this.bufferNames.entries()) {
+      const { width: w, height: h } = sizes[i];
       const float = floats.has(name) && this.canFloat;
       this.buffers.set(name, {
         a: this.createBufferTex(w, h, float, this.passes.find(p => p.TARGET === name && p.FILTER)?.FILTER),
         b: this.createBufferTex(w, h, float, this.passes.find(p => p.TARGET === name && p.FILTER)?.FILTER),
         read: 'a',
         float,
+        w,
+        h,
       });
     }
-    this.bufW = w;
-    this.bufH = h;
+    this.bufLayout = layout;
   }
 
   private createBufferTex(w: number, h: number, float: boolean, sampling: ISFPass['FILTER'] = 'LINEAR'): WebGLTexture {
@@ -756,8 +784,7 @@ export class GlslopRenderer {
       gl.deleteFramebuffer(this.fbo);
       this.fbo = null;
     }
-    this.bufW = 0;
-    this.bufH = 0;
+    this.bufLayout = '';
   }
 
   // The drawn frame as bottom-up straight-alpha RGBA8 (the canvas is premultipliedAlpha:false). The

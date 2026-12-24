@@ -39,6 +39,9 @@ Discord (2026-12-23).
 
 ## Small fixes
 
+- **Pass sizes on glslop.com:** the studio honours `WIDTH` and `HEIGHT` in PASSES; the site still draws every buffer
+  full size. Publish `@glslop/core` 0.1.3, update the site (also its WebGPU translation and agent docs), then
+  remove the note in `src/studio/notes.ts` and the last sentence about it in `src/studio/claude.ts`.
 - The agent panel starts a new conversation after a fork is saved as a file.
 - Linux AppImage: after an update the old launcher process stays until quit, and the file keeps its
   old version in its name. Cosmetic; comes from Tauri's updater.
@@ -50,8 +53,6 @@ Discord (2026-12-23).
   attaching images, API keys, an extension for regular chat in the Claude app.
 - **Mod file access** and `extraBrowserArgs`: what trusted mods may do (today: everything).
 - **Main-window CSP.**
-- **Pass sizes:** honour `WIDTH` and `HEIGHT` in PASSES, as other ISF hosts do. The engine is shared with
-  glslop.com, so both change together. Today every buffer is full size, and the tools say so.
 - **Bench:** time through the first frame before publishing more speed comparisons
   ([why](docs/COMPILE-COST.md#known-limitation-the-bench-under-reports-on-vulkan)).
 - **Code structure:** typed state, events and settings; splitting the largest files; a linter; fewer exports

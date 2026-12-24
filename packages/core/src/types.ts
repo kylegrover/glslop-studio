@@ -25,8 +25,8 @@ export interface ISFInput {
 // One render pass. No TARGET => draws to the screen (must be the final pass). A TARGET
 // names an offscreen buffer other passes can sample by that name. PERSISTENT keeps the
 // buffer across frames (feedback — a pass reads last frame's content). FLOAT = HDR/precision
-// buffer (RGBA16F) for sims like reaction-diffusion. WIDTH/HEIGHT are accepted but ignored
-// for now (all buffers render at RENDERSIZE).
+// buffer (RGBA16F) for sims like reaction-diffusion. WIDTH/HEIGHT set the buffer's size in pixels:
+// a number or an expression like "$WIDTH/4" (see pass-size.ts). RENDERSIZE is the size of the pass being drawn.
 export interface ISFPass {
   TARGET?: string;
   PERSISTENT?: boolean | number | string;

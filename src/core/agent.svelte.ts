@@ -371,7 +371,7 @@ export class Agent {
     if (name === 'viewer.setSource') {
       const from = await thumb(state.viewer); // before a fork opens: its stage starts out black
       // A glslop.com shader's page doesn't keep edits. Work on a fork, which is autosaved.
-      if (state.activeView === 'shader' && !state.viewer.dirty) await this.openFork(state.viewer.id, state.viewer.source);
+      if (state.activeView === 'shader' && !state.viewer.unreadEdits) await this.openFork(state.viewer.id, state.viewer.source);
       const v = state.viewer, before = v.source;
       const out = await run();
       const r = JSON.parse((out[0] as { text: string }).text);

@@ -64,19 +64,19 @@ test('an autosave is offered only when it differs from what is being opened', ()
   assert.equal(autosaveAction('x', 'x edited'), 'offer');
 });
 
-test('the refusal shows what differs and what clears it, with force last', () => {
+test('the refusal shows what differs and what to do, with force last', () => {
   const m = editsRefusal('a\nmine\nc', 'a\nb\nc', null);
   assert.match(m, /unapplied edits[^]*\n- b\n\+ mine\n/);
-  assert.match(m, /press apply/);
+  assert.match(m, /Read viewer\.getSource/);
   assert.doesNotMatch(m, /last apply failed/);
   assert.match(editsRefusal('x', 'y', 'line 2: nope'), /last apply failed[^]*line 2: nope/);
   assert.match(editsRefusal('x\n'.repeat(90), '', null), /more changed lines/);
   assert.doesNotMatch(m.replace(/,? or pass force:true[^]*$/, '.'), /force/);
 });
 
-test('ignored pass sizes are pointed out, and nothing else is', () => {
+test('pass sizes the site ignores are pointed out, and nothing else is', () => {
   const isf = (pass: string) => `/*{ "PASSES": [ ${pass}, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }`;
-  assert.match(isfNotes(isf('{ "TARGET": "data", "WIDTH": 8, "HEIGHT": 8, "FLOAT": true }'))[0], /ignored here \(data\)/);
+  assert.match(isfNotes(isf('{ "TARGET": "data", "WIDTH": 8, "HEIGHT": 8, "FLOAT": true }'))[0], /glslop\.com doesn't support[^]*\(data\)/);
   assert.deepEqual(isfNotes(isf('{ "TARGET": "data", "FLOAT": true }')), []);
   assert.deepEqual(isfNotes('not isf'), []);
 });
