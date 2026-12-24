@@ -34,7 +34,8 @@ which is what makes it remember; if that is gone, the panel starts a new session
 - **One conversation per shader (decided).** The key is the document's identity, the same one autosave
   uses (`docId` in `src/ui/edits.ts`).
 - **Sending hands over the editor.** Unapplied edits are applied first and the agent may change them.
-  Anything typed after that is protected: the agent's update is refused.
+  Anything typed after that is protected: the agent's update is refused until it has read the new text.
+  Undo brings the typed text back.
 - **glslop.com shader pages don't keep edits,** so the agent's first change opens an autosaved fork.
   Back on the page, the panel offers the last version from the conversation.
 - **Switching shaders mid-turn:** the agent is refused and told it can't see or change its shader now.

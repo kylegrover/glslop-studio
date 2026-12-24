@@ -104,6 +104,18 @@ try {
   check('force:true replaces it', r.result?.ok === true);
   r = (await call('viewer.undo')).result;
   check("viewer.undo then brings the human's text back", r?.undone === true && (await source()).includes('// the human is typing'), JSON.stringify(r));
+  await typeInEditor('\n// typed, then read');
+  const read = await source();
+  r = await call('viewer.setSource', { isf: read + '\n// merged by the agent' });
+  check('an agent that read the typed text can send a merged version', r.result?.ok === true && r.result.replacedUnappliedEdits === true, JSON.stringify(r));
+  check('...and the undo link says it brings the typed text back', /back to my edits/.test(await ev(`return document.querySelector('.undo-btn')?.textContent ?? ''`)));
+  await ev(`document.querySelector('.undo-btn').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+  check('...which it does', (await ev('return studio.state.viewer.source')) === read);
+  await typeInEditor('\n// read this');
+  await source();
+  await typeInEditor('\n// but not this');
+  r = await call('viewer.setSource', { isf: V3 });
+  check('typing after the agent read it is protected again', /unapplied edits/.test(r.error ?? ''), r.error ?? JSON.stringify(r));
   await call('viewer.setSource', { isf: V1, force: true });
   await call('viewer.setSource', { isf: V2 });
   await sleep(6500); // the "updated by agent" badge fades after 6 s
@@ -259,10 +271,14 @@ try {
   check('render returns an image of the open shader', r?.content?.[0]?.type === 'image' && r.content[0].data.startsWith(PNG) && !JSON.stringify(r).includes('renders'), r?.content?.[1]?.text);
   await typeInEditor('// human typing');
   r = await mcpTool('viewer__setSource', { isf: V3 });
-  check('it cannot replace what the human is typing', r?.isError === true && !/force/.test(r.content[0].text) && /human typing/.test(await source()), r?.content?.[0]?.text);
-  check('the refusal shows the typed text and says who can clear it', /\+ .*human typing/.test(r.content[0].text) && /press apply/.test(r.content[0].text), r.content[0].text);
+  check('it cannot replace what the human is typing', r?.isError === true && !/force/.test(r.content[0].text) && /human typing/.test(await ev('return studio.state.viewer.source')), r?.content?.[0]?.text);
+  check('the refusal shows the typed text and what to do', /\+ .*human typing/.test(r.content[0].text) && /viewer__getSource/.test(r.content[0].text), r.content[0].text);
   r = await mcpTool('viewer__open', { isf: V3 });
-  check('or open something else over it', r?.isError === true && /human typing/.test(await source()), r?.content?.[0]?.text);
+  check('or open something else over it', r?.isError === true && /human typing/.test(await ev('return studio.state.viewer.source')), r?.content?.[0]?.text);
+  r = await mcpTool('viewer__getSource');
+  r = await mcpTool('viewer__setSource', { isf: r.content[0].text + '\n// merged' });
+  check('after reading it, a merged version is accepted', !r?.isError && /"ok": true/.test(r.content[0].text), r?.content?.[0]?.text);
+  await typeInEditor('// human typing');
   const inWindow = (code) => ev(`const d = document.querySelector('dialog'); ${code}`);
   await mcpPost({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code' } } });
   await ev(`[...document.querySelectorAll('.headrow button')].find(b => b.textContent.trim() === 'connect Claude / Codex').click(); return 1`);

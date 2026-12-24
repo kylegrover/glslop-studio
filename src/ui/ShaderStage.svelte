@@ -85,9 +85,13 @@
   // "updated by agent": a flash on the code pane when the source arrives over the bridge
   let agentFlash = $state<string | null>(null), agentTimer: ReturnType<typeof setTimeout> | undefined;
   // What the editor held before each outside update (newest last), so one can be undone.
-  let history = $state<{ source: string; from: string; at: number }[]>([]);
+  // `typed`: it included text the human hadn't applied.
+  let history = $state<{ source: string; from: string; at: number; typed: boolean }[]>([]);
   const HISTORY_MAX = 20;
   let lastOutside: string | null = null; // what the last outside update set (see humanEdits)
+  let lastRead: string | null = null; // the editor's text when an agent last read it
+  // Typed text no agent has read. An update must not replace it: whoever sent it can't know it's there.
+  const unreadEdits = () => humanEdits(source, applied, lastOutside) && source !== lastRead;
   // `from` is who asked: the human's own undo link always works; an agent's undo is refused while
   // the human has typed since the update (same rule as setSource), unless forced.
   async function undoUpdate(from: 'you' | 'agent' = 'you', force = false): Promise<boolean> {
@@ -285,16 +289,20 @@
       get renderer() { return renderer; }, canvas: canvasEl,
       setSource: async (src: string, _title?: string, from = 'agent', force = false) => {
         // Don't silently replace what the human is in the middle of typing.
-        if (from !== 'you' && !force && humanEdits(source, applied, lastOutside)) {
+        if (from !== 'you' && !force && unreadEdits()) {
           throw new Error(editsRefusal(source, applied, compileErr));
         }
-        if (src !== source) history = [...history, { source, from, at: Date.now() }].slice(-HISTORY_MAX);
+        const typed = from !== 'you' && src !== source && humanEdits(source, applied, lastOutside);
+        if (src !== source) history = [...history, { source, from, at: Date.now(), typed }].slice(-HISTORY_MAX);
         editing = true;
         source = src; lastOutside = from === 'you' ? null : src; await apply(true);
-        agentFlash = `updated by ${from} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        agentFlash = `updated by ${from}${typed ? ', with your unapplied edits' : ''} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
         clearTimeout(agentTimer); agentTimer = setTimeout(() => (agentFlash = null), 6000);
-        return { ok: compileOk, errors: compileErr ? [compileErr] : [], compileMs };
+        return { ok: compileOk, errors: compileErr ? [compileErr] : [], compileMs, ...(typed ? { replacedUnappliedEdits: true } : {}) };
       },
+      /** An agent gets the text: it may now replace exactly this, typed edits included. */
+      read: () => (lastRead = source),
+      get unreadEdits() { return unreadEdits(); },
       get weight() { return { fps, desktop: wDesktop, browser: wBrowser, measuring: wBusy }; },
       // Differs from what was opened, applied or not, and it isn't just an agent's own update.
       get humanWork() { return humanEdits(source, isf, lastOutside); },
@@ -416,7 +424,7 @@
             </span>
           {/if}
           {#if agentFlash}<span class="agent-badge">{agentFlash}</span>{/if}
-          {#if history.length}<button class="undo-btn" onclick={() => undoUpdate('you')} title="put back what was here before the last outside update ({history.length} step{history.length === 1 ? '' : 's'})">↶ undo update</button>{/if}
+          {#if history.length}<button class="undo-btn" onclick={() => undoUpdate('you')} title="put back what was here before the last outside update ({history.length} step{history.length === 1 ? '' : 's'})">↶ {history[history.length - 1].typed ? 'undo update, back to my edits' : 'undo update'}</button>{/if}
           {#if dirty}<span class="dirty">edited</span>{/if}
           <span class={compileOk ? 'compile-ok' : 'compile-bad'}>{compileOk ? 'compiles ✓' : 'broken ✗'}</span>
           <button class="expand-btn" onclick={() => (codeExpanded = !codeExpanded)}>{codeExpanded ? '⛶ collapse' : '⛶ expand'}</button>

@@ -64,10 +64,10 @@ test('an autosave is offered only when it differs from what is being opened', ()
   assert.equal(autosaveAction('x', 'x edited'), 'offer');
 });
 
-test('the refusal shows what differs and what clears it, with force last', () => {
+test('the refusal shows what differs and what to do, with force last', () => {
   const m = editsRefusal('a\nmine\nc', 'a\nb\nc', null);
   assert.match(m, /unapplied edits[^]*\n- b\n\+ mine\n/);
-  assert.match(m, /press apply/);
+  assert.match(m, /Read viewer\.getSource/);
   assert.doesNotMatch(m, /last apply failed/);
   assert.match(editsRefusal('x', 'y', 'line 2: nope'), /last apply failed[^]*line 2: nope/);
   assert.match(editsRefusal('x\n'.repeat(90), '', null), /more changed lines/);

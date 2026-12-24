@@ -69,7 +69,7 @@ const TOOLS: Record<string, McpTool> = {
   'viewer.getSource': {
     description: 'The open shader\'s source, including the human\'s unapplied edits.',
     readOnly: true,
-    run: async (s) => text(openEditor(s).source),
+    run: async (s) => text(openEditor(s).read()),
   },
   'viewer.open': {
     description: 'Show a shader to the human: id opens a corpus shader\'s page, isf opens new source in the editor. Refused while the human has edits that would be lost or interrupted.',
@@ -86,7 +86,7 @@ const TOOLS: Record<string, McpTool> = {
     },
   },
   'viewer.setSource': {
-    description: 'Replace the open shader\'s source; it compiles and shows at once, and the human can undo it. Returns compile errors. Refused while the human has unapplied edits: ask them to press apply or revert. weight:true also measures compile cost.',
+    description: 'Replace the open shader\'s source; it compiles and shows at once, and the human can undo it. Returns compile errors. Refused if the human has unapplied edits you haven\'t read: read viewer__getSource, keep their edits in your version and send it again. weight:true also measures compile cost.',
     props: { isf: str('the complete ISF source'), weight: { type: 'boolean' } },
     required: ['isf'],
     run: async (s, a) => { openEditor(s); return text(await call(s, 'viewer.setSource', a)); },

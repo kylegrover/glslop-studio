@@ -66,7 +66,7 @@ const mod: StudioMod = {
 
     studio.tools.add({
       name: 'viewer.setSource',
-      description: 'Replace the live viewer\'s source (hot reload). The human sees it immediately, with an "updated by agent" flash and an undo link. Refused if the human has unapplied edits (viewer.state says dirty): ask them to press apply or revert, or merge their text into yours and pass force:true. Returns the compile result; pass weight:true to also get the gauges (desktop + browser/d3d11 compile-to-first-frame; glslop.com autoplays under 500 ms).',
+      description: 'Replace the live viewer\'s source (hot reload). The human sees it immediately, with an "updated by agent" flash and an undo link. Refused if the human has unapplied edits (viewer.state says dirty) that you haven\'t read: read viewer.getSource, work them into your version and send it again, or pass force:true. Returns the compile result; pass weight:true to also get the gauges (desktop + browser/d3d11 compile-to-first-frame; glslop.com autoplays under 500 ms).',
       input: { type: 'object', properties: { isf: { type: 'string' }, title: { type: 'string' }, weight: { type: 'boolean' }, force: { type: 'boolean' } }, required: ['isf'] },
       async run(args: { isf: string; title?: string; weight?: boolean; force?: boolean }, ctx) {
         const v = await viewer();
@@ -100,7 +100,10 @@ const mod: StudioMod = {
     studio.tools.add({
       name: 'viewer.getSource',
       description: 'The live viewer\'s current source (including the human\'s unsaved edits).',
-      async run() { return { isf: studio.state.viewer?.source ?? null }; },
+      async run(_args, ctx) {
+        const v = studio.state.viewer;
+        return { isf: (ctx.caller === 'ui' ? v?.source : v?.read()) ?? null };
+      },
     });
 
     studio.tools.add({
