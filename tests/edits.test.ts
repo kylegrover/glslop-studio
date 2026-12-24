@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { autosaveAction, autosaveName, humanEdits, shaderFileName, unappliedEdits } from '../src/ui/edits';
+import { autosaveAction, autosaveName, editsRefusal, humanEdits, shaderFileName, unappliedEdits } from '../src/ui/edits';
+import { isfNotes } from '../src/studio/notes';
 
 test('two documents with the same title never share an autosave', () => {
   const a = autosaveName({ path: 'C:/proj-a/main.fs' }, 'main.fs');
@@ -61,4 +62,21 @@ test('an autosave is offered only when it differs from what is being opened', ()
   assert.equal(autosaveAction('x', '  \n'), 'none');
   assert.equal(autosaveAction('a\nb', 'a\r\nb'), 'none');
   assert.equal(autosaveAction('x', 'x edited'), 'offer');
+});
+
+test('the refusal shows what differs and what clears it, with force last', () => {
+  const m = editsRefusal('a\nmine\nc', 'a\nb\nc', null);
+  assert.match(m, /unapplied edits[^]*\n- b\n\+ mine\n/);
+  assert.match(m, /press apply/);
+  assert.doesNotMatch(m, /last apply failed/);
+  assert.match(editsRefusal('x', 'y', 'line 2: nope'), /last apply failed[^]*line 2: nope/);
+  assert.match(editsRefusal('x\n'.repeat(90), '', null), /more changed lines/);
+  assert.doesNotMatch(m.replace(/,? or pass force:true[^]*$/, '.'), /force/);
+});
+
+test('ignored pass sizes are pointed out, and nothing else is', () => {
+  const isf = (pass: string) => `/*{ "PASSES": [ ${pass}, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }`;
+  assert.match(isfNotes(isf('{ "TARGET": "data", "WIDTH": 8, "HEIGHT": 8, "FLOAT": true }'))[0], /ignored here \(data\)/);
+  assert.deepEqual(isfNotes(isf('{ "TARGET": "data", "FLOAT": true }')), []);
+  assert.deepEqual(isfNotes('not isf'), []);
 });

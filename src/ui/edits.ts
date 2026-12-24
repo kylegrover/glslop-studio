@@ -1,4 +1,5 @@
 // Small pure helpers for the editor, kept out of the components so they can be unit-tested.
+import { changedLines } from '../studio/claude';
 
 /** True when the editor text differs from what is compiled and showing (line endings aside). */
 export function unappliedEdits(source: string, applied: string): boolean {
@@ -12,6 +13,20 @@ export function unappliedEdits(source: string, applied: string): boolean {
  */
 export function humanEdits(source: string, applied: string, lastOutside: string | null): boolean {
   return unappliedEdits(source, applied) && (lastOutside === null || unappliedEdits(source, lastOutside));
+}
+
+/**
+ * Why an agent's update is refused while the human has unapplied edits: what differs, and what clears it.
+ * The /mcp endpoint has no force, so mcp.ts cuts the message at "or pass force:true"; keep that last.
+ */
+export function editsRefusal(source: string, applied: string, lastError: string | null): string {
+  const MAX = 24;
+  const lines = changedLines(applied, source).map((l) => `${l.kind} ${l.text.slice(0, 160)}`);
+  const more = lines.length > MAX ? `\n(${lines.length - MAX} more changed lines)` : '';
+  return `the human has unapplied edits in the editor (- is playing now, + is typed):\n${lines.slice(0, MAX).join('\n')}${more}\n`
+    + (lastError ? `The last apply failed, which leaves edits unapplied: ${lastError.slice(0, 300)}\n` : '')
+    + 'Sending a merged version is refused too. Only the human can clear this: ask them to press apply (Ctrl/Cmd+Enter in the editor) or revert. '
+    + 'Then read viewer.getSource again and send your change, or pass force:true to replace them now (merge their edits in first; viewer.undo brings the old text back).';
 }
 
 /** File name for a shader title: "my shader (fork)" -> "my_shader_fork_.fs". Never empty, never a path. */

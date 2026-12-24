@@ -84,5 +84,5 @@ ISF as this studio runs it:
 - The header's INPUTS is a list of { "NAME", "TYPE", "DEFAULT", "MIN", "MAX", "LABEL" }. TYPE is float, long (with VALUES and LABELS), bool, event, color (vec4), point2D (vec2, 0 to 1) or image. Each becomes a uniform with that name; don't declare them yourself.
 - Provided: RENDERSIZE, TIME, TIMEDELTA, FRAMEINDEX, PASSINDEX, DATE, and isf_FragNormCoord (0 to 1, origin bottom left).
 - Read images and pass buffers with IMG_NORM_PIXEL(name, uv), IMG_PIXEL(name, px) or IMG_THIS_PIXEL(name).
-- For several passes or feedback, the header's PASSES is a list like { "TARGET": "buf", "PERSISTENT": true, "FLOAT": true }; branch on PASSINDEX.
+- For several passes or feedback, the header's PASSES is a list like { "TARGET": "buf", "PERSISTENT": true, "FLOAT": true }; branch on PASSINDEX. Every buffer is RENDERSIZE: WIDTH and HEIGHT in PASSES are ignored.
 - Shaders that take over 500 ms to compile in Chrome on Windows don't autoplay on glslop.com, so keep loops and inlined code small.`;

@@ -159,8 +159,10 @@ itself isn't answering, give the human your report instead.
 The editor is shared, so `viewer.setSource` won't replace text the human is still typing:
 
 - `viewer.state` reports `dirty: true` while the human has edits they haven't applied.
-- `viewer.setSource` is then refused with an error. Read the edits with `viewer.getSource`, merge
-  them into your version and send that. `force: true` replaces them anyway.
+- `viewer.setSource` is then refused, also for a merged version. The error shows what differs. Ask the
+  human to press apply or revert, then read `viewer.getSource` again and send your change. On the full
+  bridge you can also merge their text into yours and pass `force: true`.
+- If applying their edit fails to compile, it stays unapplied; `viewer.state` has the error.
 - Your own update that failed to compile doesn't count as the human's: send the fix without `force`.
 - Every update keeps what it replaced (20 steps). `viewer.undo` puts the last one back; the human has
   the same undo link next to the "updated by agent" badge.

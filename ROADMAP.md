@@ -18,10 +18,10 @@ how things are. Update it when a release ships or a decision changes. Past relea
 - [ ] **Connect flow in the Claude app's Code tab:** paste into an open chat, say yes to the offer, then check
       that a new chat connects.
 - [ ] **Updating** an installed 0.1.3 to the beta on Windows, Mac and Linux.
-- [ ] **Feedback:** one report from an agent arrives in Discord.
 - [ ] Release notes approved by Kyle.
 
-Done: Claude sign-in and the MCP setup, on a second person's PC (2026-12-22).
+Done: Claude sign-in and the MCP setup, on a second person's PC (2026-12-22). A report from an agent reached
+Discord (2026-12-23).
 
 ## Next
 
@@ -50,6 +50,8 @@ Done: Claude sign-in and the MCP setup, on a second person's PC (2026-12-22).
   attaching images, API keys, an extension for regular chat in the Claude app.
 - **Mod file access** and `extraBrowserArgs`: what trusted mods may do (today: everything).
 - **Main-window CSP.**
+- **Pass sizes:** honour `WIDTH` and `HEIGHT` in PASSES, as other ISF hosts do. The engine is shared with
+  glslop.com, so both change together. Today every buffer is full size, and the tools say so.
 - **Bench:** time through the first frame before publishing more speed comparisons
   ([why](docs/COMPILE-COST.md#known-limitation-the-bench-under-reports-on-vulkan)).
 - **Code structure:** typed state, events and settings; splitting the largest files; a linter; fewer exports
