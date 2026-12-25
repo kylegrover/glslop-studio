@@ -45,7 +45,7 @@ fn home() -> PathBuf {
 }
 
 /// `name` (claude or codex) on PATH, or where its installers put it (an app started from the Dock has a
-/// short PATH). GLSLOP_STUDIO_CLAUDE and GLSLOP_STUDIO_CODEX override it, for tests.
+/// short PATH), or where the user's shell finds it. GLSLOP_STUDIO_CLAUDE and GLSLOP_STUDIO_CODEX override it, for tests.
 fn find(name: &str) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(format!("GLSLOP_STUDIO_{}", name.to_uppercase())) {
         return Some(PathBuf::from(p)).filter(|p| p.is_file());
@@ -58,7 +58,54 @@ fn find(name: &str) -> Option<PathBuf> {
     } else {
         dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     }
-    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    let found = dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file());
+    #[cfg(unix)]
+    let found = found.or_else(|| {
+        // Starting a shell can take a second, so remember a hit. Not a miss: it may be installed next.
+        static SEEN: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+        let seen = SEEN.lock().unwrap().as_ref().and_then(|m| m.get(name).cloned()).filter(|p| p.is_file());
+        seen.or_else(|| {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/bash" }.into());
+            let p = ask_shell(&shell, name)?;
+            SEEN.lock().unwrap().get_or_insert_default().insert(name.into(), p.clone());
+            Some(p)
+        })
+    });
+    found
+}
+
+/// Where a new terminal would find `name`. Node version managers (fnm, nvm) put npm installs in folders
+/// only the shell's startup files know, mostly the interactive ones, so this is an interactive login shell.
+/// It's asked for its PATH, because `command -v` answers with an alias if there is one.
+#[cfg(unix)]
+fn ask_shell(shell: &str, name: &str) -> Option<PathBuf> {
+    use std::os::unix::process::CommandExt;
+    let mut cmd = Command::new(shell);
+    cmd.args(["-ilc", "printf '\\n@@%s@@\\n' \"$PATH\""]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    // Its own session: an interactive shell would otherwise take over the terminal the studio runs in.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = out.read_to_end(&mut s);
+        let _ = tx.send(String::from_utf8_lossy(&s).into_owned());
+    });
+    // A startup file that waits for something must not hold up the panel.
+    let text = rx.recv_timeout(Duration::from_secs(6));
+    let _ = child.kill();
+    let _ = child.wait();
+    let text = text.ok()?;
+    let dir = std::env::split_paths(text.rsplit("@@").nth(1)?).find(|d| d.is_absolute() && d.join(name).is_file())?;
+    // fnm's folder is a link made for that one shell; use the real one, where `node` is too.
+    Some(dir.canonicalize().ok()?.join(name))
 }
 
 fn program(name: &str) -> Result<Command, String> {
@@ -93,8 +140,8 @@ fn agent_dir() -> PathBuf {
 }
 
 /// { found, loggedIn, plan, method }. Only what the panel shows: `claude auth status` also prints the email.
-#[tauri::command(async)]
 /// Codex answers about its account over its own protocol, so for it this is only whether it's installed.
+#[tauri::command(async)]
 pub fn agent_status(engine: String) -> Value {
     if engine == "codex" {
         return json!({ "found": find("codex").is_some(), "loggedIn": false });
@@ -290,6 +337,14 @@ pub fn agent_sign_in(api: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::plain;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_can_be_asked_where_a_program_is() {
+        assert!(super::ask_shell("/bin/bash", "ls").unwrap().ends_with("ls"));
+        assert!(super::ask_shell("/bin/bash", "no-such-program-here").is_none());
+        assert!(super::ask_shell("/no/such/shell", "ls").is_none());
+    }
 
     #[test]
     fn ids_cannot_become_flags_or_paths() {

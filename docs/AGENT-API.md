@@ -154,6 +154,13 @@ feedback off. Reports go to glslop.com's contact form without an account, with t
 and how the agent was connected. The limit is 1500 characters and three reports an hour. If the studio
 itself isn't answering, give the human your report instead.
 
+## When a call is cut off
+
+`viewer.state` has a `studio` part: `version`, `startedAt`, and `lastRun` with how the run before this one
+ended: `update`, `relaunch`, `quit`, `page-crash` (the studio restarted itself) or `unexpected` (it crashed,
+was killed, or the computer went down). If only the page crashed, the studio reloads it, answers the calls
+that were waiting with an error, and sets `pageCrashedAt`. The human's unapplied edits are offered back.
+
 ## Editing next to a human
 
 The editor is shared, so `viewer.setSource` won't replace text the human is still typing:

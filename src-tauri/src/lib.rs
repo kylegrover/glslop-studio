@@ -12,6 +12,7 @@
 
 mod agent;
 mod auth;
+mod lifecycle;
 mod publish;
 
 use serde::{Deserialize, Serialize};
@@ -66,9 +67,24 @@ struct BootInfo {
     paths: Paths,
     /// "system" | "custom", as the window was actually built.
     title_bar: String,
+    /// Milliseconds since 1970, like every time here.
+    started_at: u64,
+    /// How the previous run ended (lifecycle.rs). None on the first.
+    last_run: Option<Value>,
+    /// The page's process died during this run and was loaded again.
+    page_crashed_at: Option<u64>,
 }
 
 struct Pending(Mutex<HashMap<String, Sender<Value>>>);
+
+impl Pending {
+    /// The page that would have answered is gone.
+    fn fail_all(&self, why: &str) {
+        for (_, tx) in self.0.lock().unwrap().drain() {
+            let _ = tx.send(json!({ "error": why }));
+        }
+    }
+}
 
 /// Whether the webview is listening for `bridge:call`. The HTTP server starts (and bridge.json is
 /// written) before the page has loaded; a call emitted before the listener exists is dropped and the
@@ -263,6 +279,8 @@ fn boot_info(state: tauri::State<'_, Arc<Mutex<BootInfo>>>) -> BootInfo {
 /// Restart the app with a different ANGLE backend (persisted to settings.json first by the frontend).
 #[tauri::command]
 fn relaunch(app: tauri::AppHandle) {
+    lifecycle::ending("relaunch");
+    lifecycle::keep_connections_out_of_the_next_run();
     allow_foreground();
     app.restart();
 }
@@ -568,6 +586,7 @@ pub fn run() {
     let pending = Arc::new(Pending(Mutex::new(HashMap::new())));
     let ready = Arc::new(BridgeReady::default());
     let ready_on_load = ready.clone();
+    let pending_on_load = pending.clone();
 
     let mut builder = tauri::Builder::default();
     // One studio per user: a second launch focuses the first instead of fighting it for bridge.json
@@ -590,6 +609,10 @@ pub fn run() {
             }
         }));
     }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_web_content_process_terminate(lifecycle::on_terminate);
+    }
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -598,6 +621,7 @@ pub fn run() {
         .manage(agent::Agents::default())
         .manage(auth::AuthState::default())
         .manage(publish::PublishState::default())
+        .manage(lifecycle::Crashes::default())
         .register_uri_scheme_protocol("studio", |_ctx, req| {
             // studio://localhost/<area>/<path>  (Windows: http://studio.localhost/<area>/<path>)
             // Serves the user's studio folders to the webview: mods (ES modules), cache (thumbnails,
@@ -635,6 +659,7 @@ pub fn run() {
             // mark it unready.
             if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
                 ready_on_load.set(false);
+                pending_on_load.fail_all("the studio's page was reloaded before it answered. Check viewer.state before trying again");
                 webview.state::<agent::Agents>().stop_all(); // the page that was listening is gone
             }
         })
@@ -645,6 +670,7 @@ pub fn run() {
             for d in [&p.mods, &p.workspace, &p.cache] {
                 let _ = fs::create_dir_all(d);
             }
+            let last_run = lifecycle::begin(&app.package_info().version.to_string());
             app.manage(Arc::new(Mutex::new(BootInfo {
                 angle_backend: backend.clone(),
                 browser_args: args.clone(),
@@ -653,6 +679,9 @@ pub fn run() {
                 bridge_url,
                 paths: p,
                 title_bar: if custom_bar { "custom" } else { "system" }.into(),
+                started_at: lifecycle::now(),
+                last_run,
+                page_crashed_at: None,
             })));
 
             let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -678,6 +707,8 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let b = if custom_bar { b.decorations(false) } else { b };
             let w = b.build()?;
+            #[cfg(any(windows, target_os = "linux"))]
+            lifecycle::watch(&w);
             // Come up in front, also after a relaunch/update (see allow_foreground).
             if std::env::var_os("GLSLOP_STUDIO_HIDDEN").is_none() {
                 let _ = w.set_focus();
@@ -686,7 +717,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             agent::agent_status, agent::agent_start, agent::agent_start_codex, agent::agent_send, agent::agent_stop, agent::agent_sign_in,
-            boot_info, relaunch, quit, bridge_ready, bridge_reply, confirm_native, probe_start, probe_stop, publish::publish_view, publish::publish_decide,
+            boot_info, relaunch, quit, lifecycle::update_starting, bridge_ready, bridge_reply, confirm_native, probe_start, probe_stop, publish::publish_view, publish::publish_decide,
             auth::auth_sign_in, auth::auth_status, auth::auth_sign_out, auth::glslop_api, auth::glslop_publish, auth::feedback_send, fs_read_text, fs_write_text, fs_write_base64, fs_write_bytes, fs_list, fs_mkdir, fs_remove, fs_exists
         ])
         .build(tauri::generate_context!())
@@ -710,6 +741,8 @@ pub fn run() {
         // may have taken over the file.
         if let RunEvent::Exit = event {
             _app.state::<agent::Agents>().stop_all();
+            lifecycle::ending("quit");
+            lifecycle::keep_connections_out_of_the_next_run();
             // Whatever starts next (a relaunch, the updater's installer and the app it opens) may
             // take the foreground.
             allow_foreground();
