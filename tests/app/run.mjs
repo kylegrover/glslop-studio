@@ -18,7 +18,8 @@ if (!existsSync(exe)) { console.error(`no app binary at ${exe}; build it first (
 
 const HOME = mkdtempSync(join(tmpdir(), 'glslop-studio-test-'));
 writeFileSync(join(HOME, 'settings.json'), JSON.stringify({ autoSync: false, autoUpdate: false, dailyCount: false, browserProbe: win }));
-const app = spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1', GLSLOP_STUDIO_CLAUDE: join(HOME, 'no-claude-here'), GLSLOP_STUDIO_CODEX: join(HOME, 'no-codex-here') }, stdio: 'ignore' });
+const start = () => spawn(exe, [], { env: { ...process.env, GLSLOP_STUDIO_HOME: HOME, GLSLOP_STUDIO_HIDDEN: '1', GLSLOP_STUDIO_CLAUDE: join(HOME, 'no-claude-here'), GLSLOP_STUDIO_CODEX: join(HOME, 'no-codex-here') }, stdio: 'ignore' });
+let app = start();
 const stop = () => {
   if (win) spawnSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
   else app.kill('SIGKILL');
@@ -423,6 +424,22 @@ try {
   api.close();
 
   // ------------------------------------------------------------------------------------------------
+  if (win || process.platform === 'linux') { // on a Mac the page's process isn't tied to the app in the process list
+    section('the page crashes');
+    const waiting = call('mods.eval', { code: 'await new Promise(r => setTimeout(r, 30000)); return 1' });
+    await sleep(700);
+    const pids = win
+      ? spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*${HOME.split(/[\\/]/).pop()}*' -and $_.CommandLine -like '*--type=renderer*' } | ForEach-Object ProcessId`], { encoding: 'utf8' }).stdout
+      : spawnSync('sh', ['-c', `ps -eo pid=,ppid=,comm= | awk '$2 == ${app.pid} && $3 ~ /WebKitWebProc/ { print $1 }'`], { encoding: 'utf8' }).stdout;
+    const page = pids.split(/\s+/).filter(Boolean).map(Number);
+    const t = Date.now();
+    page.forEach((p) => process.kill(p, 'SIGKILL'));
+    const cut = await waiting;
+    check('a waiting call hears about it right away', page.length > 0 && /page crashed/.test(cut.error ?? '') && Date.now() - t < 5000, `${page.length} killed, ${Date.now() - t} ms, ${cut.error}`);
+    const s = (await call('viewer.state')).result;
+    check('the page comes back and says it crashed', !!s?.studio?.pageCrashedAt && app.exitCode === null, JSON.stringify(s?.studio));
+  }
+
   section('quit (last: it ends the app)');
   const hasQuit = await ev(`return studio.commands.list().some(c => c.key === 'Ctrl+Q')`);
   if (process.platform === 'darwin') check('macOS has no Ctrl+Q command (Cmd+Q comes from the system menu)', hasQuit === false);
@@ -432,6 +449,26 @@ try {
     const exited = await until(() => app.exitCode !== null || app.signalCode !== null, 8000);
     check('pressing it quits the app', exited, `exit ${app.exitCode}`);
     check('...and removes bridge.json', !existsSync(join(HOME, 'bridge.json')));
+  }
+  const again = async () => {
+    if (app.exitCode === null && app.signalCode === null) { stop(); await until(() => app.exitCode !== null || app.signalCode !== null); }
+    await sleep(1000);
+    rmSync(join(HOME, 'bridge.json'), { force: true });
+    app = start();
+    if (!(await until(() => existsSync(join(HOME, 'bridge.json')), 60_000))) throw new Error('the app did not start again');
+    await sleep(200);
+    return (await call('viewer.state')).result?.studio?.lastRun;
+  };
+  if (process.platform !== 'darwin') { const r = await again(); check('the next run knows it was quit', r?.end === 'quit' && !!r.endedAt, JSON.stringify(r)); }
+  { const r = await again(); check('...and that a killed one ended unexpectedly', r?.end === 'unexpected', JSON.stringify(r)); }
+  { // fetch reuses its connection here: it must not end up in the new process, where nothing answers it
+    const old = bridge().pid;
+    await call('mods.eval', { code: 'setTimeout(() => studio.host.relaunch(), 300); return 1' });
+    const pid = () => { try { return bridge().pid; } catch { return old; } };
+    await until(() => pid() !== old, 20_000);
+    const s = await Promise.race([call('viewer.state').catch((e) => ({ error: String(e) })), sleep(20_000).then(() => ({ error: 'no answer in 20 s' }))]);
+    check('after a relaunch the next call is answered', pid() !== old && s.result?.studio?.lastRun?.end === 'relaunch', JSON.stringify(s));
+    if (pid() !== old) process.kill(pid(), 'SIGKILL');
   }
 } catch (e) {
   check('the run finished', false, e?.stack ?? e);

@@ -11,6 +11,12 @@ export interface BootInfo {
   bridgeUrl: string | null;
   /** 'system' | 'custom' (the window has no OS frame, or a transparent one on macOS). */
   titleBar?: string;
+  /** Milliseconds since 1970. */
+  startedAt: number;
+  /** The run before this one; null on the first. `end`: update | relaunch | quit | page-crash | unexpected. */
+  lastRun: { version: string; startedAt: number; endedAt: number | null; end: string } | null;
+  /** The page's process died during this run and was loaded again. */
+  pageCrashedAt: number | null;
   paths: { config: string; mods: string; workspace: string; cache: string; settings: string; bridgeFile: string; appResources: string };
 }
 
@@ -90,7 +96,7 @@ function browserHost(): Host {
   const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
   return {
     kind: 'browser',
-    boot: { angleBackend: 'browser-default', browserArgs: '', gpuCacheDisabled: false, platform: navigator.platform, bridgeUrl: null, paths },
+    boot: { angleBackend: 'browser-default', browserArgs: '', gpuCacheDisabled: false, platform: navigator.platform, bridgeUrl: null, startedAt: Date.now(), lastRun: null, pageCrashedAt: null, paths },
     paths,
     async readText(p) { const v = localStorage.getItem(P + norm(p)); if (v === null) throw new Error(`${p}: not found`); return v; },
     async writeText(p, t) { try { localStorage.setItem(P + norm(p), t); } catch { /* quota: browser mode is best-effort */ } },

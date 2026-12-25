@@ -78,11 +78,17 @@ const mod: StudioMod = {
 
     studio.tools.add({
       name: 'viewer.state',
-      description: 'What the human is looking at: shader id/title, current input values, compile errors/time.',
+      description: 'What the human is looking at: shader id/title, current input values, compile errors/time. `studio` says when the studio started, how the run before it ended (update, relaunch, quit, page-crash, or unexpected: it crashed, was killed, or the computer went down), and pageCrashedAt if its page crashed and was reloaded since.',
       async run() {
         const v = studio.state.viewer;
-        if (!v) return { open: false };
-        return { open: studio.state.activeView === 'viewer', id: v.id, title: v.title, values: v.values, errors: v.errors, compileMs: v.compileMs, sourceBytes: v.source.length, dirty: !!v.dirty, undoDepth: v.undoDepth ?? 0, weight: v.weight ?? null };
+        const { startedAt, lastRun, pageCrashedAt } = studio.host.boot;
+        const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : undefined);
+        const run = {
+          version: studio.version, startedAt: iso(startedAt), pageCrashedAt: iso(pageCrashedAt),
+          lastRun: lastRun ? { version: lastRun.version, end: lastRun.end, endedAt: iso(lastRun.endedAt) } : undefined,
+        };
+        if (!v) return { open: false, studio: run };
+        return { studio: run, open: studio.state.activeView === 'viewer', id: v.id, title: v.title, values: v.values, errors: v.errors, compileMs: v.compileMs, sourceBytes: v.source.length, dirty: !!v.dirty, undoDepth: v.undoDepth ?? 0, weight: v.weight ?? null };
       },
     });
 

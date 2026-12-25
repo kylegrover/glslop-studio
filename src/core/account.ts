@@ -154,10 +154,12 @@ const mod: StudioMod = {
         studio.events.emit('update:available', info);
         if (!args.install) return info;
         let got = 0, total = 0;
-        await u.downloadAndInstall((e) => {
+        await u.download((e) => {
           if (e.event === 'Started') total = e.data.contentLength ?? 0;
           if (e.event === 'Progress') { got += e.data.chunkLength; ctx.progress(`downloading update ${total ? Math.round((got / total) * 100) + '%' : ''}`, total ? got / total : undefined); }
         });
+        await studio.host.invoke?.('update_starting', { starting: true });
+        try { await u.install(); } catch (e) { await studio.host.invoke?.('update_starting', { starting: false }); throw e; }
         // Our own relaunch: it lets the new process come to the front (Windows foreground rules).
         await studio.host.relaunch();
         return info;

@@ -29,14 +29,21 @@ tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
 ureq = { version = "3", features = ["json"] }
 
-# Linux only: raise the window on a second launch past GNOME focus-stealing prevention (lib.rs).
-# Both are already in the tree through tao; same versions.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
+# webview2-com and webkit2gtk (below): notice when the page's process dies (lifecycle.rs). Both have to
+# be the versions wry uses.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+webview2-com = "0.39"
+
+# gtk and gdkx11 raise the window on a second launch past GNOME focus-stealing prevention (lib.rs).
+# Both are already in the tree through tao; same versions.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 gdkx11 = "0.18"
+webkit2gtk = "2.0"
 
 [profile.dev]
 incremental = true
