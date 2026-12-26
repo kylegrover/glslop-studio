@@ -12,12 +12,15 @@ how things are. Update it when a release ships or a decision changes. Past relea
 
 ### Before 0.2.0 is stable
 
-- [ ] **Mac:** the agent panel, Claude sign-in and the connect flow. None of 0.2.0 has run on a Mac.
+- [ ] **Mac:** one agent edit and undo in the panel, on beta.9 (beta.8's picture stuck after the window was
+      hidden; fixed in beta.9). Done on the Mac (2026-12-25): app checks pass, the panel finds Claude Code and
+      Codex from the Dock, Claude sign-in works.
 - [ ] **Codex:** a completed ChatGPT sign-in and one real edit in the panel. If this holds up the release,
       ship Codex labelled experimental.
 - [ ] **Connect flow in the Claude app's Code tab:** paste into an open chat, say yes to the offer, then check
-      that a new chat connects.
-- [ ] **Updating** an installed 0.1.3 to the beta on Windows, Mac and Linux.
+      that a new chat connects. Not tried yet: needs someone with the Claude app.
+- [ ] **Updating** an installed 0.1.3 to the beta on Windows and Linux. Mac done (0.1.2-beta.2 to beta.8, one
+      click, 2026-12-25).
 - [ ] Release notes approved by Kyle.
 
 Done: Claude sign-in and the MCP setup, on a second person's PC (2026-12-22). A report from an agent reached
@@ -38,6 +41,9 @@ Discord (2026-12-23).
 5. **Keep parts of an agent's change.** Today the panel shows a diff and can only go back a whole version.
 
 ## Small fixes
+
+- The **agent** button sits among the page tabs and looks like one, but it opens a side panel. Set it apart.
+- Claude sign-in on the Mac leaves a Terminal window showing the script path and "[Process completed]".
 
 - **Pass sizes on glslop.com:** the studio honours `WIDTH` and `HEIGHT` in PASSES; the site still draws every buffer
   full size. Publish `@glslop/core` 0.1.3, update the site (also its WebGPU translation and agent docs), then
