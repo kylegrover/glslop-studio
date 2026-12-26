@@ -62,7 +62,7 @@ function snapshot(canvas: HTMLCanvasElement): string {
 
 const TOOLS: Record<string, McpTool> = {
   'viewer.state': {
-    description: 'What the human is looking at: title, input values, compile errors, and whether they have unapplied edits (dirty: true until they press apply or revert, or if applying failed; see errors). If a call was cut off, `studio` says when the studio started and how the run before it ended.',
+    description: 'What the human is looking at: title, input values, compile errors, whether the picture is paused (paused: true; a paused picture still shows each new version, frozen in time), and whether they have unapplied edits (dirty: true until they press apply or revert, or if applying failed; see errors). If a call was cut off, `studio` says when the studio started and how the run before it ended.',
     readOnly: true,
     run: async (s) => text(await call(s, 'viewer.state')),
   },

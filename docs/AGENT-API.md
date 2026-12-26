@@ -191,6 +191,9 @@ a static estimate and says so.
 - `weight.measure` `{isf | path | id}`: both numbers for any source (defaults to the open shader).
 - `viewer.setSource` `{isf, weight: true}`: apply and wait for the numbers in one call.
 - `viewer.state` includes the current gauges under `weight`.
+- `viewer.state` reports `paused: true` while the picture is paused (the human pressed pause, the window is
+  hidden, or a video is exporting); `weight.fps` is then 0. A paused picture still shows each new version
+  and input value, frozen at the paused time. Hiding the window and exporting pause it only until they end.
 
 Measure before and after a change you expect to be heavy. A cold compile here can be 4–5× faster than
 what visitors get.

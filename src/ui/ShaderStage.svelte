@@ -70,6 +70,13 @@
   let compiling = $state(false);
   let compileMs = $state<number | null>(null);
   let paused = $state(false);
+  // Pauses the studio makes by itself (window hidden, video export). It resumes once none is left,
+  // unless someone pressed pause or play in the meantime. A hidden window used to stay paused for good,
+  // so later edits compiled but never showed.
+  const autoPause = new Set<'hidden' | 'export'>();
+  // Something on screen changed while paused (a new shader, a resize, an input): draw it once, at the
+  // paused time.
+  let stale = false;
   let disp = $state<Record<string, number>>({});
   let bools = $state<Record<string, boolean>>({});
   let colorHex = $state<Record<string, string>>({});
@@ -142,7 +149,8 @@
     }
     return out;
   }
-  function pushAll() { if (renderer) for (const [k, v] of Object.entries(currentInputs())) renderer.setInputValue(k, v); }
+  function pushAll() { if (renderer) for (const [k, v] of Object.entries(currentInputs())) renderer.setInputValue(k, v); stale = true; }
+  function setInput(name: string, v: any) { if (renderer) { renderer.setInputValue(name, v); stale = true; } }
   $effect(() => { onInputs?.(currentInputs()); });
   $effect(() => { onSource?.(source); });
   $effect(() => { onApplied?.(applied); });
@@ -218,6 +226,7 @@
         if ((await renderer.load(applied)).compileOk) drawable = true;
         seedValues(true);
       }
+      stale = true;
     });
   }
   function revert() { source = applied; compileErr = null; compileOk = true; }
@@ -229,11 +238,23 @@
     const fs = document.fullscreenElement === wrapEl;
     const r = wrapEl.getBoundingClientRect();
     renderer.resize(Math.max(1, Math.round((fs ? innerWidth : r.width) * dpr)), Math.max(1, Math.round((fs ? innerHeight : r.height) * dpr)));
+    stale = true; // resizing clears the canvas
   }
   function togglePlay() {
     paused = !paused;
-    if (paused) pausedAt = performance.now(); else began += performance.now() - pausedAt;
+    autoPause.clear(); // the human (or an agent) chose: nothing resumes it behind their back
+    if (paused) { pausedAt = performance.now(); fps = 0; } else began += performance.now() - pausedAt;
   }
+  function pauseFor(why: 'hidden' | 'export') {
+    if (paused && !autoPause.size) return; // paused on purpose: leave it to them
+    if (!paused) { paused = true; pausedAt = performance.now(); fps = 0; }
+    autoPause.add(why);
+  }
+  function resumeFrom(why: 'hidden' | 'export') {
+    if (!autoPause.delete(why) || autoPause.size || !paused) return;
+    paused = false; began += performance.now() - pausedAt;
+  }
+
   function toggleFs() { if (document.fullscreenElement) document.exitFullscreen(); else wrapEl.requestFullscreen?.(); }
 
   let copied = $state(false);
@@ -256,7 +277,12 @@
     let fpsN = 0, fpsT = performance.now();
     const loop = () => {
       raf = requestAnimationFrame(loop);
-      if (!renderer || paused || !compileOk && applied === source && compileErr) return;
+      if (!renderer || !compileOk && applied === source && compileErr) return;
+      if (paused) {
+        if (stale && drawable) { stale = false; renderer.draw((pausedAt - began) / 1000); if (!firstFrame) firstFrame = true; }
+        return;
+      }
+      stale = false;
       renderer.draw((performance.now() - began) / 1000);
       if (!firstFrame && drawable) firstFrame = true;
       fpsN++;
@@ -267,7 +293,7 @@
     const ro = new ResizeObserver(resize); ro.observe(wrapEl);
     const onFs = () => { isFs = document.fullscreenElement === wrapEl; resize(); };
     document.addEventListener('fullscreenchange', onFs);
-    const onVis = () => { if (document.hidden && !paused) togglePlay(); };
+    const onVis = () => { if (document.hidden) pauseFor('hidden'); else resumeFrom('hidden'); };
     document.addEventListener('visibilitychange', onVis);
     // If the GPU process drops this context (driver reset, too many contexts), let it come back and
     // rebuild, instead of reporting the next apply as a broken shader.
@@ -280,7 +306,8 @@
     canvasEl.addEventListener('webglcontextlost', onLost);
     canvasEl.addEventListener('webglcontextrestored', onRestored);
     const offExport = [
-      studio.events.on('export:start', () => { if (!paused) togglePlay(); }),
+      studio.events.on('export:start', () => pauseFor('export')),
+      studio.events.on('export:end', () => resumeFrom('export')),
     ];
     // Agents drive the page through studio.state.viewer (same contract as the scratch editor).
     const handle = {
@@ -304,6 +331,7 @@
       read: () => (lastRead = source),
       get unreadEdits() { return unreadEdits(); },
       get weight() { return { fps, desktop: wDesktop, browser: wBrowser, measuring: wBusy }; },
+      get paused() { return paused; },
       // Differs from what was opened, applied or not, and it isn't just an agent's own update.
       get humanWork() { return humanEdits(source, isf, lastOutside); },
       get dirty() { return humanEdits(source, applied, lastOutside); }, get undoDepth() { return history.length; },
@@ -315,7 +343,7 @@
         else if (inp.TYPE === 'color') colorHex[name] = toHex(v);
         else if (inp.TYPE === 'point2D') { disp[name + '__x'] = v[0]; disp[name + '__y'] = v[1]; }
         else disp[name] = +v;
-        renderer?.setInputValue(name, v);
+        setInput(name, v);
       },
       // The human asked the agent about what is in the editor: apply it, and let the agent replace it
       // even if it's broken. Anything typed after this is theirs again.
@@ -339,10 +367,10 @@
     };
   });
 
-  function setFloat(inp: ISFInput, e: Event) { const v = parseFloat((e.target as HTMLInputElement).value); disp[inp.NAME] = v; renderer?.setInputValue(inp.NAME, v); }
-  function setLong(inp: ISFInput, e: Event) { const v = parseInt((e.target as HTMLInputElement).value, 10); disp[inp.NAME] = v; renderer?.setInputValue(inp.NAME, v); }
-  function setBool(inp: ISFInput, e: Event) { const c = (e.target as HTMLInputElement).checked; bools[inp.NAME] = c; renderer?.setInputValue(inp.NAME, c); }
-  function setColor(inp: ISFInput, e: Event) { const hex = (e.target as HTMLInputElement).value; colorHex[inp.NAME] = hex; renderer?.setInputValue(inp.NAME, fromHex(hex)); }
+  function setFloat(inp: ISFInput, e: Event) { const v = parseFloat((e.target as HTMLInputElement).value); disp[inp.NAME] = v; setInput(inp.NAME, v); }
+  function setLong(inp: ISFInput, e: Event) { const v = parseInt((e.target as HTMLInputElement).value, 10); disp[inp.NAME] = v; setInput(inp.NAME, v); }
+  function setBool(inp: ISFInput, e: Event) { const c = (e.target as HTMLInputElement).checked; bools[inp.NAME] = c; setInput(inp.NAME, c); }
+  function setColor(inp: ISFInput, e: Event) { const hex = (e.target as HTMLInputElement).value; colorHex[inp.NAME] = hex; setInput(inp.NAME, fromHex(hex)); }
   // ISF has no mouse uniform; the convention is a point2D input. Dragging on the canvas drives the first one.
   const pointInput = () => inputs.find((i) => i.TYPE === 'point2D');
   let dragging = false;
@@ -352,7 +380,7 @@
     const r = canvasEl.getBoundingClientRect();
     const x = clamp01((e.clientX - r.left) / r.width), y = clamp01(1 - (e.clientY - r.top) / r.height);
     disp[inp.NAME + '__x'] = x; disp[inp.NAME + '__y'] = y;
-    renderer?.setInputValue(inp.NAME, [x, y]);
+    setInput(inp.NAME, [x, y]);
   }
   function pointerDown(e: PointerEvent) { if (!pointInput() || e.button !== 0) return; dragging = true; canvasEl.setPointerCapture(e.pointerId); pointerAt(e); }
   function pointerMove(e: PointerEvent) { if (dragging) pointerAt(e); }
@@ -360,7 +388,7 @@
   function setPoint(inp: ISFInput, idx: number, e: Event) {
     const v = parseFloat((e.target as HTMLInputElement).value);
     disp[inp.NAME + (idx ? '__y' : '__x')] = v;
-    renderer?.setInputValue(inp.NAME, [disp[inp.NAME + '__x'] ?? 0.5, disp[inp.NAME + '__y'] ?? 0.5]);
+    setInput(inp.NAME, [disp[inp.NAME + '__x'] ?? 0.5, disp[inp.NAME + '__y'] ?? 0.5]);
   }
 </script>
 

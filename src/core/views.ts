@@ -88,7 +88,7 @@ const mod: StudioMod = {
           lastRun: lastRun ? { version: lastRun.version, end: lastRun.end, endedAt: iso(lastRun.endedAt) } : undefined,
         };
         if (!v) return { open: false, studio: run };
-        return { studio: run, open: studio.state.activeView === 'viewer', id: v.id, title: v.title, values: v.values, errors: v.errors, compileMs: v.compileMs, sourceBytes: v.source.length, dirty: !!v.dirty, undoDepth: v.undoDepth ?? 0, weight: v.weight ?? null };
+        return { studio: run, open: studio.state.activeView === 'viewer', id: v.id, title: v.title, values: v.values, errors: v.errors, compileMs: v.compileMs, sourceBytes: v.source.length, dirty: !!v.dirty, undoDepth: v.undoDepth ?? 0, paused: !!v.paused, weight: v.weight ?? null };
       },
     });
 
