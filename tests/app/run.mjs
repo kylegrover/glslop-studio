@@ -192,6 +192,42 @@ try {
   check('setInputs right after opening is kept', st.values?.k === 3, JSON.stringify(st.values));
 
   // ------------------------------------------------------------------------------------------------
+  section('pausing when the window is hidden');
+  // A hidden window pauses the picture. It used to stay paused after the window came back, so later
+  // edits compiled but never showed (seen on macOS). The window can't really be hidden and shown here,
+  // and the test window may already count as hidden, so both states are faked.
+  const visibleRun = await ev(`return document.visibilityState === 'visible'`);
+  const setHidden = (hidden) => ev(`
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${hidden} });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${hidden ? "'hidden'" : "'visible'"} });
+    document.dispatchEvent(new Event('visibilitychange')); return 1`);
+  // Back to the real state, without an event. Compiles wait on animation frames while the page says it
+  // is visible, and a hidden test window has none, so never leave it faked as visible.
+  const realVisibility = () => ev(`delete document.hidden; delete document.visibilityState; return 1`);
+  const playButton = () => ev(`return [...document.querySelectorAll('button.ctl')].find((b) => b.title === 'play' || b.title === 'pause')?.title ?? null`);
+  await call('viewer.open', { isf: V1, title: 'hidetest' });
+  await sleep(800);
+  await setHidden(true);
+  st = (await call('viewer.state')).result;
+  check('a hidden window pauses the picture, and state says so', st.paused === true && st.weight?.fps === 0, `paused=${st.paused} fps=${st.weight?.fps}`);
+  await setHidden(false);
+  st = (await call('viewer.state')).result;
+  check('...and it plays again when the window is back', st.paused === false && (await playButton()) === 'pause', `paused=${st.paused}`);
+  await ev(`[...document.querySelectorAll('button.ctl')].find((b) => b.title === 'pause').click(); return 1`);
+  await setHidden(true);
+  await setHidden(false);
+  st = (await call('viewer.state')).result;
+  check('a pause the human chose stays after the window is hidden and back', st.paused === true && (await playButton()) === 'play', `paused=${st.paused}`);
+  await realVisibility();
+  r = await call('viewer.setSource', { isf: V2 });
+  await sleep(800);
+  // Only a visible window runs animation frames, so the pixels can only be checked in a visible run.
+  const drawn = await ev(`const v = studio.state.viewer, c = v.canvas, d = document.createElement('canvas'); d.width = d.height = 1;
+    await new Promise((r) => setTimeout(r, 300)); const x = d.getContext('2d'); x.drawImage(c, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3)`);
+  check('a paused picture shows a new version', !visibleRun || (drawn[1] > 200 && drawn[0] < 50), visibleRun ? `pixel=${drawn}` : 'hidden run: needs a visible window to check the pixels');
+  await ev(`[...document.querySelectorAll('button.ctl')].find((b) => b.title === 'play').click(); return 1`);
+
+  // ------------------------------------------------------------------------------------------------
   section('autosave');
   await call('viewer.open', { isf: V1, title: 'savetest' });
   await ev(`window.__stage = studio.state.viewer; return 1`);
