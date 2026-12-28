@@ -10,18 +10,16 @@ how things are. Update it when a release ships or a decision changes. Past relea
 - **Beta:** 0.2.0. It adds the agent panel (Claude Code or Codex), one-button setup for the agent you already
   use, reports from agents about the studio, and a sync on every launch and on F5.
 
-### Before 0.2.0 is stable
+### Still to check on 0.2.0 (released 2026-12-27)
 
-- [ ] **Mac:** one agent edit and undo in the panel, on beta.9 (beta.8's picture stuck after the window was
-      hidden; fixed in beta.9). Done on the Mac (2026-12-25): app checks pass, the panel finds Claude Code and
-      Codex from the Dock, Claude sign-in works.
-- [ ] **Codex:** a completed ChatGPT sign-in and one real edit in the panel. If this holds up the release,
-      ship Codex labelled experimental.
+- [ ] **Mac:** one agent edit and undo in the panel. beta.8's picture stuck after the window was hidden (on
+      another desktop); fixed in 0.2.0 and checked in Kyle's window. Done on the Mac (2026-12-25): app checks
+      pass, the panel finds Claude Code and Codex from the Dock, Claude sign-in works.
+- [ ] **Codex:** a completed ChatGPT sign-in and one real edit in the panel. Released as experimental.
 - [ ] **Connect flow in the Claude app's Code tab:** paste into an open chat, say yes to the offer, then check
       that a new chat connects. Not tried yet: needs someone with the Claude app.
-- [ ] **Updating** an installed 0.1.3 to the beta on Windows and Linux. Mac done (0.1.2-beta.2 to beta.8, one
+- [ ] **Updating** an installed 0.1.3 to 0.2.0 on Windows and Linux. Mac done (0.1.2-beta.2 to beta.8, one
       click, 2026-12-25).
-- [ ] Release notes approved by Kyle.
 
 Done: Claude sign-in and the MCP setup, on a second person's PC (2026-12-22). A report from an agent reached
 Discord (2026-12-23).
