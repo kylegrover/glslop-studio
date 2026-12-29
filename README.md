@@ -27,7 +27,7 @@ npm run app:build    # installers
 npm run check                    # typecheck + unit tests (tests/*.test.ts)
 cd src-tauri && cargo test       # Rust unit tests
 npx tauri build --no-bundle      # then, against that build:
-npm run test:app                 # 80+ checks on a hidden, isolated copy (editing, autosave, updates, permissions)
+npm run test:app                 # checks on a hidden, isolated copy (editing, autosave, updates, permissions)
 npm run test:publish             # sign-in + the real publish window, against a local glslop dev server
 ```
 

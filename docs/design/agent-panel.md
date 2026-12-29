@@ -1,6 +1,6 @@
 # Agent panel
 
-In the 0.2.0 betas, with Claude Code and Codex. What's left before it's stable, and ideas for later, are in
+In 0.2.0, with Claude Code, and Codex as experimental. What's still to check, and ideas for later, are in
 the [roadmap](../../ROADMAP.md). **Decided** marks Kyle's decisions.
 
 An optional panel beside the shader. The user asks for a change; the agent edits the open shader, reads
@@ -74,9 +74,11 @@ happens in the browser; Codex runs it and keeps the login (OS keychain if there 
 
 ## Known gaps
 
-- Saving a fork as a file and opening that file starts a new conversation.
-- The diff on a change card is one block from the first to the last changed line, not a real diff.
-- The panel can't attach images or an editor selection.
+Tracked in the [roadmap](../../ROADMAP.md): a saved fork starts a new conversation, the change card's diff is one
+block, and the panel can't attach images or a selection.
+
+When the studio window is hidden (minimized, covered, or on another desktop), the picture pauses and plays again
+when it's shown; an agent's change made meanwhile is drawn once, frozen. `viewer.state` reports `paused`.
 
 ## Anthropic's terms
 
