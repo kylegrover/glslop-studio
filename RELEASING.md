@@ -33,6 +33,32 @@ Before a stable release: tag a beta, update an installed copy to it on Windows, 
 run `npm run test:app` on each (and `npm run test:publish` on Windows, which needs a local glslop dev
 server; see its header). 0.1.1 took three betas this way; each found something real.
 
+## What releases cost in Actions minutes
+
+The repo is public, so Actions minutes are free: GitHub's billing page shows a "gross amount" at list
+price, and the billed amount is $0.00. The "Usage blocked" bars there only mean a budget is $0 with
+blocking on, which stops a private repo from ever being charged. To see which repo used what: Billing and
+licensing, Usage, grouped by repository.
+
+Almost all of it is the Mac build in each release. Measured on 2026-12-23, when five betas, one dry run and
+one cache rebuild went out ($6.90 gross that day, $11.54 for December):
+
+| Run | Mac minutes | Gross |
+|---|---|---|
+| Release, cold dependency cache | 16-20 | ~$1.40 |
+| Release, warm cache | 7-8 | ~$0.60 |
+| `build cache` after a dependency change | ~19 | ~$1.30 |
+| `ci` on a push to main (Linux only) | 0 (~3 Linux) | ~$0.02 |
+
+To keep it small:
+
+- Check fixes locally first (`npx tauri build --no-bundle`, then `npm run test:app` with that binary, about
+  2 minutes on the Mac) and batch them into one release, rather than a beta per fix.
+- Skip dry runs of the release workflow unless the workflow itself changed.
+- After a dependency change, let `build cache` finish before tagging (it halves the Mac build).
+- The Mac build runs on Intel on purpose ("Release: build the Mac app on an Intel runner"); don't move it
+  back to save minutes.
+
 ## Signing the Mac app (planned)
 
 Kyle plans to get an Apple Developer ID. Then:
