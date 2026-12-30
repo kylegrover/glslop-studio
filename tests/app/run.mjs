@@ -134,7 +134,7 @@ try {
   await ev(`document.querySelector('.btn.apply').click(); return 1`);
   check('the apply button clears dirty', await until(async () => (await call('viewer.state')).result.dirty === false));
   r = await call('viewer.setSource', { isf: '/*{ "PASSES": [ { "TARGET": "data", "WIDTH": 8, "HEIGHT": 8 }, {} ] }*/\nvoid main(){ gl_FragColor = vec4(1.0); }\n' });
-  check('...so the agent can update again, and hears that the site ignores pass sizes', r.result?.ok === true && /glslop\.com doesn't support/.test(r.result.notes?.[0] ?? ''), JSON.stringify(r));
+  check('...so the agent can update again, with no note about pass sizes', r.result?.ok === true && !r.result.notes, JSON.stringify(r));
 
   // ------------------------------------------------------------------------------------------------
   section('pass sizes');

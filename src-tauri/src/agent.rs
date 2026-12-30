@@ -318,7 +318,16 @@ pub fn agent_sign_in(api: bool) -> Result<(), String> {
         let script = agent_dir().join("sign-in.command");
         fs::create_dir_all(agent_dir()).map_err(|e| e.to_string())?;
         let quoted = exe.display().to_string().replace('\'', "'\\''");
-        fs::write(&script, format!("#!/bin/sh\n'{quoted}' auth login {how}\n")).map_err(|e| e.to_string())?;
+        // Terminal.app first prints the script's own path and keeps the window open after it ends. Clear the
+        // path, say what this is, and tell the user they can close the window. (Closing it for them needs
+        // AppleScript, which can bring up permission or "terminate?" dialogs.)
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nclear\nprintf 'Signing in to Claude Code for glslop studio.\\n\\n'\n'{quoted}' auth login {how}\nprintf '\\nDone. You can close this window and go back to glslop studio.\\n'\n"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         let terminals: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
             &[("open", &[])]

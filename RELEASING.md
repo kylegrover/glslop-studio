@@ -59,22 +59,48 @@ To keep it small:
 - The Mac build runs on Intel on purpose ("Release: build the Mac app on an Intel runner"); don't move it
   back to save minutes.
 
+## Who releases
+
+Kyle's Mac or his PC, whichever he's at. One release at a time: pull first, and only the agent Kyle asked
+releases. The builds happen in GitHub Actions either way, so the machine only tags, checks and publishes.
+On the Mac, `npx tauri build --no-bundle` plus `npm run test:app` checks a fix locally in a few minutes.
+
 ## Signing the Mac app (planned)
 
-Kyle plans to get an Apple Developer ID. Then:
+Kyle plans to get an Apple Developer ID soon. Then:
 
-1. Enroll in the Apple Developer Program ($99 a year).
-2. Create a **Developer ID Application** certificate and export it with its key as a `.p12`. Back it up like
-   the updater key.
-3. Create an App Store Connect API key for notarization.
-4. Add them as GitHub secrets, and pass them to the build step in `release.yml` as the variables Tauri reads:
-   `APPLE_CERTIFICATE` (the `.p12` in base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
-   `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_PATH` (the `.p8` key, written to a file first).
-   `signingIdentity` in `tauri.conf.json` is `-` (ad-hoc) today.
-5. Release a beta and check on a Mac: a downloaded copy opens without "Open Anyway"; an unsigned copy
-   updates to it; the glslop sign-in survives (the keychain may ask, because the app's signature changed);
-   the agent panel still starts Claude Code and Codex.
-6. Remove the "Open Anyway" steps from here and from glslop.com/studio.
+1. **Enroll** at developer.apple.com as an **Individual** ($99 a year). Needs an Apple Account with two-factor
+   authentication and Kyle's legal name, which Mac users will see as the developer. No D-U-N-S number (that's
+   for organizations). Apple may ask for ID; if there's no confirmation within 24 hours of paying, contact
+   Apple Developer Support.
+2. **Certificate:** Certificates, Identifiers & Profiles → Certificates → + → **Developer ID Application**.
+   Export it with its private key from Keychain Access as a `.p12` with a password. Back both up like the
+   updater key.
+3. **Notarization key:** App Store Connect → Users and Access → Integrations → App Store Connect API. Request
+   access, then create a **team** key (an individual key can't notarize). Note the Key ID and Issuer ID and
+   download the `.p8`, which can only be downloaded once.
+4. **GitHub secrets:** `APPLE_CERTIFICATE` (the `.p12` in base64), `APPLE_CERTIFICATE_PASSWORD`,
+   `APPLE_SIGNING_IDENTITY` (the certificate's full name, "Developer ID Application: Name (TEAMID)"),
+   `APPLE_API_ISSUER`, `APPLE_API_KEY` (the Key ID) and the `.p8` contents. In `release.yml`, write the `.p8`
+   to a file in the runner's temp folder, pass its path as `APPLE_API_KEY_PATH`, and pass the rest to
+   `tauri-action`'s `env`. Tauri's signing guide (tauri.app, Distribute → Sign → macOS) also imports the
+   certificate into a temporary keychain in a step before the build, with a `KEYCHAIN_PASSWORD` secret;
+   copy that step. Give the API key Developer access. Replace `"signingIdentity": "-"` (ad-hoc) in `tauri.conf.json`, or leave it
+   and let `APPLE_SIGNING_IDENTITY` win.
+5. **Check on a Mac with a beta:** a downloaded copy opens without "Open Anyway"; an installed unsigned copy
+   updates to it; the glslop sign-in survives (the keychain may ask once, because the signature changed);
+   the agent panel still starts Claude Code and Codex. Notarization usually adds under an hour per release.
+6. Remove the "Open Anyway" steps from here and from glslop.com/studio (the site repo,
+   `src/pages/studio/index.astro`).
+
+## Signing the Windows installer (later)
+
+Azure Artifact Signing (formerly Trusted Signing): **$9.99 a month** (5,000 signatures). Individuals in the
+US or Canada qualify; it needs a paid Azure subscription with an Individual billing account whose name and
+address match Kyle's ID. Microsoft's identity check takes 1 to 30 business days. Tauri signs through
+`bundle.windows.signCommand` with `artifact-signing-cli` and three Azure credentials as GitHub secrets.
+Signing doesn't remove SmartScreen at once: Windows builds reputation per publisher over time. Today
+SmartScreen is one click, so this waits until Windows users say it stops them.
 
 ## Until then: unsigned builds
 

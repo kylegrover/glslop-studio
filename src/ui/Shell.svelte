@@ -209,6 +209,10 @@
   nav.main button { display: inline-block; padding: 2px 9px; border: 3px outset var(--paper); background: var(--paper); color: #000; font-size: 13px; font-family: var(--mono); cursor: pointer; }
   nav.main button:hover { background: var(--slime); border-color: var(--slime); }
   nav.main button.on { background: var(--magenta); color: #fff; border-color: var(--magenta); }
+  /* Not a page: it opens a side panel, so it sits apart from the page tabs and lights up differently. */
+  nav.main button.agent { margin-left: 10px; border-style: dashed; border-color: #000; }
+  nav.main button.agent::after { content: ' ◨'; }
+  nav.main button.agent.on { background: #000; color: var(--slime); border-style: solid; border-color: #000; }
   nav.main button.upd { background: var(--slime); border-color: var(--slime); }
   nav.main button.acct { background: #000; color: var(--slime); border-color: #000; }
   .body { display: flex; min-height: 0; min-width: 0; }

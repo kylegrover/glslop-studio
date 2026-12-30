@@ -1,12 +1,9 @@
-// Things about a shader that compile fine and still surprise people, for the results agents get.
-import { parseISF } from '@glslop/core/parse';
+// Things about a shader that compile fine and still surprise people, for the results agents get. Empty
+// today: the last one (glslop.com ignoring pass sizes) went away when the site moved to @glslop/core 0.1.3.
+// Add a check here when the studio and the site disagree about a shader again.
 
-export function isfNotes(isf: string): string[] {
-  const p = parseISF(isf);
-  if (!p.ok) return [];
-  const sized = (p.isf.passes ?? []).filter((x) => x.WIDTH !== undefined || x.HEIGHT !== undefined);
-  if (!sized.length) return [];
-  return [`glslop.com doesn't support WIDTH and HEIGHT in PASSES yet (${sized.map((x) => x.TARGET ?? 'the last pass').join(', ')}): it draws every buffer at full size, so this can look different there.`];
+export function isfNotes(_isf: string): string[] {
+  return [];
 }
 
 /** Adds `notes` to a tool result, only when there are any. */
