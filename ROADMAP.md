@@ -6,13 +6,13 @@ how things are. Update it when a release ships or a decision changes. Past relea
 
 ## Now
 
-**Stable: 0.2.0** (2026-12-28). It added the agent panel (the user's own Claude Code, or Codex as
-experimental), one-button setup for an agent the user already has, reports from agents about the studio, and a
-sync on every launch and on F5.
+**Stable: 0.2.2** (2026-12-29). 0.2.0 (2026-12-28) added the agent panel (the user's own Claude Code, or Codex
+as experimental), one-button setup for an agent the user already has, reports from agents about the studio, and a
+sync on every launch and on F5. 0.2.1 and 0.2.2 are phase 0's fixes, below.
 
 **Phase 0** (clean slate, before the new year): CI green, pass sizes on glslop.com, the agent panel on the
-download page, the last 0.2.0 checks and the small fixes, then one release (0.2.1). Phases 1 and 2 start in
-January (below).
+download page, the last 0.2.0 checks and the small fixes, then a release. Shipped as 0.2.1 and 0.2.2 (the second
+for the Codex fix below). What's left needs Kyle or his other machines. Phases 1 and 2 start in January (below).
 
 Done 2026-12-29:
 - CI green again: zbus 5.19.2, zvariant 5.15.2 and tiny_http 0.12.2 for five advisories (`bdd3a60`).
@@ -22,6 +22,8 @@ Done 2026-12-29:
 - glslop.com/studio explains the agent panel, for people who use the Claude app or claude.ai.
 - The **agent** button sits apart from the page tabs and lights up differently; Claude sign-in's Terminal
   window says what it is and when it's done.
+- Released 0.2.1, then 0.2.2 with Codex's sub-agents switched off. The Mac build of each passed `test:app`
+  (105/105) before publishing; glslop.com serves 0.2.2 on both channels.
 
 ### Still to check on 0.2.0
 
@@ -32,11 +34,11 @@ Done 2026-12-29:
       (`multi_agent`) left on in 0.2.0 and 0.2.1: a model could start one with a local image file attached,
       and the image was sent to the model, around the switched-off image tool. Off in 0.2.2. Nobody had
       signed Codex in yet, so do the real test on 0.2.2 or later.
-- [ ] **Mac:** one agent edit and undo in the panel, with the window hidden and shown in between. (beta.8's
+- [ ] **Mac:** one agent edit and undo in the panel (on 0.2.2), with the window hidden and shown in between. (beta.8's
       picture stayed paused after the window was hidden; fixed in 0.2.0 and checked in Kyle's window.) Done
       on the Mac (2026-12-25): app checks pass, the panel finds Claude Code and Codex from the Dock, Claude
       sign-in works, in-app update works.
-- [ ] **Updating** an installed 0.1.3 to 0.2.0 on Windows and Linux.
+- [ ] **Updating** an installed 0.1.3 or 0.2.0 to 0.2.2 on Windows and Linux (they offer it at their next launch).
 - [ ] **Connect flow in the Claude app's Code tab:** paste into an open chat, say yes to the offer, check
       that a new chat connects. Matters more now (see "Who it's for"); needs someone with the Claude app.
 
