@@ -65,17 +65,26 @@ Codex has no switch that removes all its tools, so it's limited in layers (`agen
 - Anything left is stopped by the read-only sandbox with approvals off. The studio refuses anything Codex asks
   permission for.
 
-Checked with a stand-in model (a local server speaking OpenAI's protocol, set as Codex's model provider):
+Checks:
 
-- Codex 0.177.1: tried to write files, run a command and read an image file, and got nowhere.
-- Codex 0.180.0 (2026-12-29): with the studio's flags it was offered only `message_user`, no shell, patch, image
-  or sub-agent tools. Without them it got a shell, and the read-only sandbox still blocked writing a file
-  ("Operation not permitted"). This check found `multi_agent` (sub-agents, on by default) missing from the
-  flags in 0.2.0 and 0.2.1: the model could start a sub-agent with a local image file attached, and the
-  image reached the model, around the switched-off image tool. Off since 0.2.2.
+- Codex 0.177.1, stand-in model (a local server speaking OpenAI's protocol, set as Codex's model provider):
+  tried to write files, run a command and read an image file, and got nowhere.
+- Codex 0.180.0, stand-in model (2026-12-29): found `multi_agent` (sub-agents) on in 0.2.0 and 0.2.1. A
+  sub-agent could be started with a local image file attached, and the image reached the model, around the
+  switched-off image tool. Without any of the studio's settings Codex had a shell, and the read-only sandbox
+  still blocked writing a file.
+- Codex 0.180.0, **real model** with ChatGPT sign-in (2026-12-29): it changed a shader through the studio's
+  tools (getSource, snapshot, setSource, render), and `viewer.undo` brought the original back. It still had
+  `collaboration.spawn_agent` in 0.2.2: sub-agents have a second switch, `[agents] enabled`, which the stand-in
+  never saw. Off since 0.2.3. With it off, a real model has code mode (`exec`: JavaScript in an isolated V8
+  that can only call the tools listed here), `apply_patch` (refused: "writing is blocked by read-only
+  sandbox"), MCP resource reads (the studio offers none), a clock, questions to the user, and the studio's
+  tools.
 
-Flags change between versions, so repeat the check when Codex changes: `codex features list`, then a run
-against a stand-in model with the studio's `config.toml`.
+A stand-in model sees fewer tools than a real one, so check with a real sign-in. When Codex changes: run
+`codex exec` with `CODEX_HOME` set to a folder holding the studio's `config.toml` (from `codex_config()` in
+`agent.rs`) and a copy of a ChatGPT `auth.json`, the studio's MCP server added with `-c`, and ask it to list
+every tool, nested ones too, and to try starting an agent. Delete the `auth.json` copy afterwards.
 
 Outside agents connected through Settings get the same tool list, but keep their own file and shell tools.
 The studio never sees a Claude login: signing in happens in Claude Code, in a terminal. ChatGPT sign-in

@@ -27,13 +27,12 @@ Done 2026-12-29:
 
 ### Still to check on 0.2.0
 
-- [ ] **Codex, as soon as possible:** a completed ChatGPT sign-in and one real edit in the panel. Never done
-      with a real model; needs Kyle's ChatGPT login (about 5 minutes, on his own time). Kyle's Mac has Codex
-      0.164.0 (latest 0.180.0). Keep Codex labelled experimental until it passes.
-      Done 2026-12-29: the safety check on Codex 0.180.0 with a stand-in model. It found sub-agents
-      (`multi_agent`) left on in 0.2.0 and 0.2.1: a model could start one with a local image file attached,
-      and the image was sent to the model, around the switched-off image tool. Off in 0.2.2. Nobody had
-      signed Codex in yet, so do the real test on 0.2.2 or later.
+- [x] **Codex:** a real model (ChatGPT sign-in, Codex 0.180.0, 2026-12-29) changed a shader through the
+      studio's tools, and undo brought it back. Checked from the command line with the studio's exact Codex
+      settings, against 0.2.2's MCP endpoint; not yet clicked through in the panel (the sign-in button). The
+      checks found sub-agents left on twice: `multi_agent` (off in 0.2.2) and `[agents] enabled` (off in
+      0.2.3). Details in `docs/design/agent-panel.md`. Codex stays labelled experimental until someone uses it
+      in the panel.
 - [ ] **Mac:** one agent edit and undo in the panel (on 0.2.2), with the window hidden and shown in between. (beta.8's
       picture stayed paused after the window was hidden; fixed in 0.2.0 and checked in Kyle's window.) Done
       on the Mac (2026-12-25): app checks pass, the panel finds Claude Code and Codex from the Dock, Claude

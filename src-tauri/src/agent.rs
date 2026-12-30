@@ -211,9 +211,11 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
 
 /// Everything of Codex's own that a shader conversation doesn't need. The sandbox and approval settings
 /// below are what stops the rest (its patch tool): read-only, and nothing to approve.
-/// Checked with a stand-in model on Codex 0.180.0 (2026-12-29): with these off it is offered only `message_user`
-/// and the studio's tools. `multi_agent` (sub-agents, on by default) was missing until then, and a sub-agent
-/// could be started with a local image file attached, which then went to the model.
+/// Checked on Codex 0.180.0 (2026-12-29). A stand-in model was offered only `message_user` with these off, but a
+/// real model (ChatGPT sign-in) still got `collaboration.spawn_agent`: sub-agents are also switched by
+/// `[agents] enabled`, set below. With both, a real model has only code mode (`exec`, which runs JavaScript
+/// that can call the tools below and nothing else), `apply_patch` (refused by the read-only sandbox), and the
+/// studio's tools.
 const CODEX_OFF: [&str; 16] = [
     "shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "image_generation", "browser_use", "computer_use",
     "in_app_browser", "goals", "sleep_tool", "tool_suggest", "skill_mcp_dependency_install", "multi_agent", "multi_agent_v2",
@@ -224,7 +226,7 @@ fn codex_config() -> String {
     format!(
         "# Written by glslop studio every time it starts Codex.\n\
          cli_auth_credentials_store = \"auto\"\nsandbox_mode = \"read-only\"\napproval_policy = \"never\"\n\
-         web_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\n{off}"
+         web_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[agents]\nenabled = false\n\n[features]\n{off}"
     )
 }
 
