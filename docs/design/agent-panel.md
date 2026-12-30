@@ -61,12 +61,21 @@ Codex has no switch that removes all its tools, so it's limited in layers (`agen
 
 - Its own `CODEX_HOME` in `~/.glslop-studio/agent/codex`. It has its own sign-in and doesn't read or change
   the user's Codex setup.
-- Shell, image files, web search, plugins, hooks and the rest are turned off by feature flags.
-- What's left, its patch tool, is stopped by the read-only sandbox with approvals off. The studio refuses
-  anything Codex asks permission for.
+- Shell, image files, web search, plugins, hooks, sub-agents and the rest are turned off by feature flags.
+- Anything left is stopped by the read-only sandbox with approvals off. The studio refuses anything Codex asks
+  permission for.
 
-A stand-in model that tried to write files, run a command and read an image file got nowhere on Codex
-0.177.1. Flags can change between versions, so repeat that test when Codex changes.
+Checked with a stand-in model (a local server speaking OpenAI's protocol, set as Codex's model provider):
+
+- Codex 0.177.1: tried to write files, run a command and read an image file, and got nowhere.
+- Codex 0.180.0 (2026-12-29): with the studio's flags it was offered only `message_user`, no shell, patch, image
+  or sub-agent tools. Without them it got a shell, and the read-only sandbox still blocked writing a file
+  ("Operation not permitted"). This check found `multi_agent` (sub-agents, on by default) missing from the
+  flags in 0.2.0 and 0.2.1: the model could start a sub-agent with a local image file attached, and the
+  image reached the model, around the switched-off image tool. Off since 0.2.2.
+
+Flags change between versions, so repeat the check when Codex changes: `codex features list`, then a run
+against a stand-in model with the studio's `config.toml`.
 
 Outside agents connected through Settings get the same tool list, but keep their own file and shell tools.
 The studio never sees a Claude login: signing in happens in Claude Code, in a terminal. ChatGPT sign-in

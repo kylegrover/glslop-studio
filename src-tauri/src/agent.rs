@@ -211,9 +211,12 @@ pub fn agent_start(app: tauri::AppHandle, start: Start) -> Result<(), String> {
 
 /// Everything of Codex's own that a shader conversation doesn't need. The sandbox and approval settings
 /// below are what stops the rest (its patch tool): read-only, and nothing to approve.
-const CODEX_OFF: [&str; 15] = [
+/// Checked with a stand-in model on Codex 0.180.0 (2026-12-29): with these off it is offered only `message_user`
+/// and the studio's tools. `multi_agent` (sub-agents, on by default) was missing until then, and a sub-agent
+/// could be started with a local image file attached, which then went to the model.
+const CODEX_OFF: [&str; 16] = [
     "shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "image_generation", "browser_use", "computer_use",
-    "in_app_browser", "goals", "sleep_tool", "tool_suggest", "skill_mcp_dependency_install", "multi_agent_v2",
+    "in_app_browser", "goals", "sleep_tool", "tool_suggest", "skill_mcp_dependency_install", "multi_agent", "multi_agent_v2",
 ];
 
 fn codex_config() -> String {
