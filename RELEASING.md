@@ -4,7 +4,7 @@
 2. `git tag vX.Y.Z && git push --tags`. A tag with a hyphen (`v0.2.0-beta.1`) is published as a
    prerelease.
 3. The `release` workflow first runs the full CI (`ci.yml`: web checks, Rust lint/tests, audits), then
-   creates a **draft** GitHub Release and builds Windows (NSIS), macOS (universal, ad-hoc signed) and
+   creates a **draft** GitHub Release and builds Windows (NSIS), macOS (universal, Developer ID) and
    Linux (AppImage/deb/rpm) into it, with signed updater artifacts. `latest.json` is written last, and only
    if every file is there.
 4. Check the draft (12 files; every platform in `latest.json` signed), then publish it. For a stable
@@ -65,32 +65,29 @@ Kyle's Mac or his PC, whichever he's at. One release at a time: pull first, and 
 releases. The builds happen in GitHub Actions either way, so the machine only tags, checks and publishes.
 On the Mac, `npx tauri build --no-bundle` plus `npm run test:app` checks a fix locally in a few minutes.
 
-## Signing the Mac app (planned)
+## Signing the Mac app
 
-Kyle plans to get an Apple Developer ID soon. Then:
+Local builds stay ad-hoc. Tags and manual release runs require Apple credentials on the Mac runner.
+The updater key above is separate: don't rotate it when renewing the Apple certificate.
 
-1. **Enroll** at developer.apple.com as an **Individual** ($99 a year). Needs an Apple Account with two-factor
-   authentication and Kyle's legal name, which Mac users will see as the developer. No D-U-N-S number (that's
-   for organizations). Apple may ask for ID; if there's no confirmation within 24 hours of paying, contact
-   Apple Developer Support.
+1. **Renew** the Apple Developer Program membership yearly. Replace the current G2 certificate by
+   December 2027 (expires January 31, 2028).
 2. **Certificate:** Certificates, Identifiers & Profiles → Certificates → + → **Developer ID Application**.
    Export it with its private key from Keychain Access as a `.p12` with a password. Back both up like the
    updater key.
 3. **Notarization key:** App Store Connect → Users and Access → Integrations → App Store Connect API. Request
    access, then create a **team** key (an individual key can't notarize). Note the Key ID and Issuer ID and
    download the `.p8`, which can only be downloaded once.
-4. **GitHub secrets:** `APPLE_CERTIFICATE` (the `.p12` in base64), `APPLE_CERTIFICATE_PASSWORD`,
-   `APPLE_SIGNING_IDENTITY` (the certificate's full name, "Developer ID Application: Name (TEAMID)"),
-   `APPLE_API_ISSUER`, `APPLE_API_KEY` (the Key ID) and the `.p8` contents. In `release.yml`, write the `.p8`
-   to a file in the runner's temp folder, pass its path as `APPLE_API_KEY_PATH`, and pass the rest to
-   `tauri-action`'s `env`. Tauri's signing guide (tauri.app, Distribute → Sign → macOS) also imports the
-   certificate into a temporary keychain in a step before the build, with a `KEYCHAIN_PASSWORD` secret;
-   copy that step. Give the API key Developer access. Replace `"signingIdentity": "-"` (ad-hoc) in `tauri.conf.json`, or leave it
-   and let `APPLE_SIGNING_IDENTITY` win.
+4. **Set the six Actions secrets** from a trusted checkout on Mac with `bash .github/scripts/setup-apple.sh /path/to/signing.p12 /path/to/AuthKey_ID.p8`.
+   Use the API Key ID from the filename, **not** the developer Team ID. Keep both files and the password
+   in the password manager. Rerun if interrupted: the six uploads aren't atomic.
+   `build-mac.sh` writes the `.p8` in runner temp. `APPLE_SIGNING_IDENTITY` overrides the local `-`.
+   Tauri imports the certificate into a temporary keychain and notarizes the app. The script notarizes
+   the DMG separately and verifies the enclosed app and updater archive before uploading either.
 5. **Check on a Mac with a beta:** a downloaded copy opens without "Open Anyway"; an installed unsigned copy
    updates to it; the glslop sign-in survives (the keychain may ask once, because the signature changed);
    the agent panel still starts Claude Code and Codex. Notarization usually adds under an hour per release.
-6. Remove the "Open Anyway" steps from here and from glslop.com/studio (the site repo,
+6. After stable ships, remove the "Open Anyway" steps from glslop.com/studio (the site repo,
    `src/pages/studio/index.astro`).
 
 ## Signing the Windows installer (later)

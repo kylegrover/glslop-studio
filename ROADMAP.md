@@ -65,8 +65,8 @@ The order comes from people using it, not from this list. Watch someone, then re
 2. **Getting Claude Code without a terminal.** For someone who has only used claude.ai or the Claude app,
    installing Claude Code is the likely first stop. Find out in the sessions, then make the panel's setup
    screen walk them through it (or install it for them, if Anthropic's installer allows that).
-3. **Sign the Mac app.** Kyle is getting an Apple Developer ID soon; steps in
-   [RELEASING.md](RELEASING.md#signing-the-mac-app-planned). Until then macOS blocks the first launch.
+3. **Sign the Mac app.** Developer ID credentials are set up. Validate notarization, first launch and
+   updates from 0.2.3 before changing the download instructions ([RELEASING.md](RELEASING.md#signing-the-mac-app)).
 
 **Phase 2 (spring): the making loop.** Likely, in the order sessions confirm them:
 
