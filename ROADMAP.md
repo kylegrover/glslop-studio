@@ -6,7 +6,7 @@ how things are. Update it when a release ships or a decision changes. Past relea
 
 ## Now
 
-**Stable: 0.2.3** (2026-12-29). 0.2.0 (2026-12-28) added the agent panel (the user's own Claude Code, or Codex
+**Stable: 0.2.4** (2027-01-01). The Mac app and DMG are signed and notarized. 0.2.0 (2026-12-28) added the agent panel (the user's own Claude Code, or Codex
 as experimental), one-button setup for an agent the user already has, reports from agents about the studio, and a
 sync on every launch and on F5. 0.2.1 to 0.2.3 are phase 0's fixes, below.
 
@@ -65,8 +65,8 @@ The order comes from people using it, not from this list. Watch someone, then re
 2. **Getting Claude Code without a terminal.** For someone who has only used claude.ai or the Claude app,
    installing Claude Code is the likely first stop. Find out in the sessions, then make the panel's setup
    screen walk them through it (or install it for them, if Anthropic's installer allows that).
-3. **Sign the Mac app.** Developer ID credentials are set up. Validate notarization, first launch and
-   updates from 0.2.3 before changing the download instructions ([RELEASING.md](RELEASING.md#signing-the-mac-app)).
+3. **Mac signing shipped in 0.2.4.** CI verifies the DMG and updater archive. Still unobserved:
+   first launch from a browser download and an installed 0.2.3 updating to 0.2.4 ([RELEASING.md](RELEASING.md#signing-the-mac-app)).
 
 **Phase 2 (spring): the making loop.** Likely, in the order sessions confirm them:
 
