@@ -1,8 +1,9 @@
 # Releasing
 
-1. Bump `version` in `package.json`. That is the only place: Tauri and the app both read it from there.
-2. `git tag vX.Y.Z && git push --tags`. A tag with a hyphen (`v0.2.0-beta.1`) is published as a
-   prerelease.
+1. Pull `main`, check tags, active workflows and drafts. Run `npm version X.Y.Z --no-git-tag-version --ignore-scripts`
+   and commit the changes to `package.json` and `package-lock.json`. Tauri reads the version from `package.json`.
+2. `git tag vX.Y.Z && git push --atomic origin main vX.Y.Z`. A tag with a hyphen (`v0.2.0-beta.1`)
+   creates a prerelease draft.
 3. The `release` workflow first runs the full CI (`ci.yml`: web checks, Rust lint/tests, audits), then
    creates a **draft** GitHub Release and builds Windows (NSIS), macOS (universal, Developer ID) and
    Linux (AppImage/deb/rpm) into it, with signed updater artifacts. `latest.json` is written last, and only
@@ -29,9 +30,9 @@ file). It is also stored as the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. **If the key is lost, installed apps can never update
 again.** Keep a backup in your password manager.
 
-Before a stable release: tag a beta, update an installed copy to it on Windows, macOS and Linux, and
-run `npm run test:app` on each (and `npm run test:publish` on Windows, which needs a local glslop dev
-server; see its header). 0.1.1 took three betas this way; each found something real.
+Use a beta when an installed-copy test is needed before stable, not for every patch. For changes to the
+updater, test an upgrade on affected platforms. Run `npm run test:app` for app changes and
+`npm run test:publish` on Windows for publishing changes (needs a local glslop dev server; see its header).
 
 ## What releases cost in Actions minutes
 
@@ -84,23 +85,26 @@ The updater key above is separate: don't rotate it when renewing the Apple certi
    `build-mac.sh` writes the `.p8` in runner temp. `APPLE_SIGNING_IDENTITY` overrides the local `-`.
    Tauri imports the certificate into a temporary keychain and notarizes the app. The script notarizes
    the DMG separately and verifies the enclosed app and updater archive before uploading either.
-5. **Check on a Mac with a beta:** a downloaded copy opens without "Open Anyway"; an installed unsigned copy
-   updates to it; the glslop sign-in survives (the keychain may ask once, because the signature changed);
-   the agent panel still starts Claude Code and Codex. Notarization usually adds under an hour per release.
-6. After stable ships, remove the "Open Anyway" steps from glslop.com/studio (the site repo,
-   `src/pages/studio/index.astro`).
+5. **Verify:** in the Mac job look for two Apple acceptances and successful stapler checks. A failed
+   release job blocks publication. A workflow dry run checks the signing services and deletes its draft;
+   it doesn't prove a browser download opens or an older installation retains its login after updating.
+   0.2.4 was the first notarized release. Normal install: drag the app from the DMG to Applications.
 
 ## Signing the Windows installer (later)
 
-Azure Artifact Signing (formerly Trusted Signing): **$9.99 a month** (5,000 signatures). Individuals in the
+The current direct download is an unsigned NSIS installer. SmartScreen may show “More info → Run anyway”;
+not every Windows policy permits that. The updater signature is not Authenticode. Prefer no recurring fee:
+
+- [Microsoft Store MSIX](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options):
+  Microsoft signs the Store package, not our standalone EXE. Before committing to a second distribution
+  channel, try Claude Code/Codex discovery and launch, bridge access, local saves and Store-managed updates
+  with the in-app updater disabled in that package only.
+- [SignPath Foundation](https://signpath.org/terms.html) could cover direct downloads but requires an
+  OSI-approved license and manual release approval. [CC0 isn't OSI-approved](https://opensource.org/faq).
+  Confirm eligibility before investing in integration. No license change planned.
+
+Paid fallback: Azure Artifact Signing (formerly Trusted Signing): **$9.99 a month** (5,000 signatures). Individuals in the
 US or Canada qualify; it needs a paid Azure subscription with an Individual billing account whose name and
 address match Kyle's ID. Microsoft's identity check takes 1 to 30 business days. Tauri signs through
 `bundle.windows.signCommand` with `artifact-signing-cli` and three Azure credentials as GitHub secrets.
-Signing doesn't remove SmartScreen at once: Windows builds reputation per publisher over time. Today
-SmartScreen is one click, so this waits until Windows users say it stops them.
-
-## Until then: unsigned builds
-
-- **macOS:** the first launch needs System Settings → Privacy & Security → "Open Anyway". Or run
-  `xattr -dr com.apple.quarantine "/Applications/glslop studio.app"`.
-- **Windows:** SmartScreen shows "More info → Run anyway".
+[Signing doesn't guarantee no SmartScreen warning](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).

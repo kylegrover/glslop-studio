@@ -6,15 +6,17 @@ how things are. Update it when a release ships or a decision changes. Past relea
 
 ## Now
 
-**Stable: 0.2.4** (2027-01-01). The Mac app and DMG are signed and notarized. 0.2.0 (2026-12-28) added the agent panel (the user's own Claude Code, or Codex
-as experimental), one-button setup for an agent the user already has, reports from agents about the studio, and a
-sync on every launch and on F5. 0.2.1 to 0.2.3 are phase 0's fixes, below.
+**Stable: [0.2.4](https://github.com/kylegrover/glslop-studio/releases/tag/v0.2.4)** (2027-01-01).
+**Phase 1: can a glslop user make a change they like and find it again tomorrow?** Watch two first-time
+studio users before choosing the next feature. Real-world checks below can happen alongside those sessions.
 
-**Phase 0** (clean slate, before the new year): CI green, pass sizes on glslop.com, the agent panel on the
-download page, the last 0.2.0 checks and the small fixes, then a release. Shipped as 0.2.1, then 0.2.2 and 0.2.3
-for the Codex fixes below. What's left needs Kyle or his other machines. Phases 1 and 2 start in January (below).
+### Phase 0 shipped
 
-Done 2026-12-29:
+- 0.2.4: Apple accepted the universal app and DMG for notarization. CI checked the signed, stapled app
+  in both the DMG and updater archive. The download page and both update channels serve 0.2.4.
+  Also updated zbus to 5.19.3 for RUSTSEC-2026-0752.
+- 0.2.0: agent panel (Claude Code, experimental Codex), connect an existing agent, send a report with
+  user approval, sync on launch and F5.
 - CI green again: zbus 5.19.2, zvariant 5.15.2 and tiny_http 0.12.2 for five advisories (`bdd3a60`).
 - `@glslop/core` 0.1.3 published to npm, and glslop.com uses it: pass `WIDTH`/`HEIGHT` work on the site too.
   The site's opt-in WebGPU renderer leaves sized shaders to WebGL2 until it learns sizes. The studio's "the
@@ -25,7 +27,7 @@ Done 2026-12-29:
 - Released 0.2.1, then 0.2.2 and 0.2.3 with Codex's sub-agents switched off (two settings). The Mac build of
   each passed `test:app` (105/105) before publishing.
 
-### Still to check on 0.2.0
+### Real-world checks on the current stable release
 
 - [x] **Codex:** a real model (ChatGPT sign-in, Codex 0.180.0, 2026-12-29) changed a shader through the
       studio's tools, and undo brought it back. Checked from the command line with the studio's exact Codex
@@ -33,11 +35,10 @@ Done 2026-12-29:
       checks found sub-agents left on twice: `multi_agent` (off in 0.2.2) and `[agents] enabled` (off in
       0.2.3). Details in `docs/design/agent-panel.md`. Codex stays labelled experimental until someone uses it
       in the panel.
-- [ ] **Mac:** one agent edit and undo in the panel (on 0.2.3), with the window hidden and shown in between. (beta.8's
-      picture stayed paused after the window was hidden; fixed in 0.2.0 and checked in Kyle's window.) Done
-      on the Mac (2026-12-25): app checks pass, the panel finds Claude Code and Codex from the Dock, Claude
-      sign-in works, in-app update works.
-- [ ] **Updating** an installed 0.1.3 or 0.2.0 to 0.2.3 on Windows and Linux (they offer it at their next launch).
+- [ ] **Codex in the panel:** sign in with ChatGPT, make a visible edit, undo it. A CLI login doesn't count.
+- [ ] **Mac:** note the next browser install and update from an ad-hoc build. Check sign-in survives,
+      and an agent edit and undo redraw after hiding and showing the window. No extra beta for this.
+- [ ] **Windows and Linux:** observe an older installation updating to current stable.
 - [ ] **Connect flow in the Claude app's Code tab:** paste into an open chat, say yes to the offer, check
       that a new chat connects. Matters more now (see "Who it's for"); needs someone with the Claude app.
 
@@ -57,21 +58,25 @@ The order comes from people using it, not from this list. Watch someone, then re
 **Phase 1 (January): put it in front of glslop users.**
 
 1. **Watch two glslop users who don't use the studio yet.** Kyle invites them, with a shader link and a
-   short clip of the agent editing. They install, fork a shader, change it with the agent, close the app,
-   come back the next day and share or publish the result. Don't coach unless they're stuck; write down each
+   short clip of the agent editing. They install, fork a shader, change it with the agent, save, close the app,
+   come back the next day and try another edit. Sharing is optional. Don't coach unless they're stuck; write down each
    stop. Whatever stops most of them goes to the top of this list. The first session (2026-12-22) showed the
    agent setup was hard to find (fixed in beta.4 and beta.5) and that new posts didn't show up (fixed in
    beta.6).
 2. **Getting Claude Code without a terminal.** For someone who has only used claude.ai or the Claude app,
    installing Claude Code is the likely first stop. Find out in the sessions, then make the panel's setup
    screen walk them through it (or install it for them, if Anthropic's installer allows that).
-3. **Mac signing shipped in 0.2.4.** CI verifies the DMG and updater archive. Still unobserved:
-   first launch from a browser download and an installed 0.2.3 updating to 0.2.4 ([RELEASING.md](RELEASING.md#signing-the-mac-app)).
+3. **Decide after the return visit.** Record OS, previous agent setup, first point of confusion, help
+   needed, time to a visible edit, and whether they reopened the same work and conversation. Count a
+   private save as making something; record sharing separately. If either user can't finish, fix the first
+   blocker and repeat that step with a new user. If both finish unaided, move on to the making loop.
+   Two sessions find problems; they don't measure adoption.
 
 **Phase 2 (spring): the making loop.** Likely, in the order sessions confirm them:
 
 4. **The agent loop's known break:** saving a fork as a file and opening that file starts a new
-   conversation.
+   conversation. First candidate if setup works: after restarting, reopen the saved file and continue the
+   same conversation. A separate fork of the same parent must still get its own chat.
 5. **Before and after:** agents' most common failure is a plausible wrong picture with no error. One toggle
    that shows the previous and the new version at the same time and inputs. Try it on real edits before
    building more comparison tools.
@@ -121,8 +126,9 @@ output).
   comes from a separate first-frame measurement, not from the bench.
 - **Code structure:** typed state, events and settings; splitting the largest files; a linter; fewer exports
   from the npm packages.
-- Window size memory; checksums on the download page; signing the Windows installer (SmartScreen is one
-  click today; cost and steps in [RELEASING.md](RELEASING.md#signing-the-windows-installer-later)).
+- Window size memory; checksums on the download page.
+- **Windows installation:** record SmartScreen friction in phase 1. Prefer a no-fee route; compare Store
+  MSIX with eligibility for free direct signing before paying or changing licenses. See [RELEASING.md](RELEASING.md#signing-the-windows-installer-later).
 
 ## Parked, with what would un-park it
 
